@@ -5482,15 +5482,29 @@ def _render_violations_page(view):
         strike_standings = staff_strike_standings(conn, store_id=scope_id)
         strike_watch = [s for s in strike_standings if s['active_count'] >= STRIKE_THRESHOLD - 1]
 
+        # Staff picker must follow the store being viewed, not the login store:
+        # filtering to Morley should not offer Mirrabooka's names.
+        if scope_id is None:
+            staff_choices = [r['name'] for r in conn.execute(
+                'SELECT DISTINCT name FROM staff_members WHERE active=1 ORDER BY name').fetchall()]
+        else:
+            staff_choices = [r['name'] for r in conn.execute(
+                'SELECT name FROM staff_members WHERE active=1 AND store_id=? ORDER BY name',
+                (scope_id,)).fetchall()]
+        staff_choices = staff_choices or get_active_staff()
+
     return render_template('violation_rules.html',
         view=view,
         rules=rules, violations=violations, counts=counts,
-        severity_counts=severity_counts, staff=get_active_staff(), managers=MANAGERS,
+        severity_counts=severity_counts, staff=staff_choices, managers=MANAGERS,
         status_filter=status_filter, staff_filter=staff_filter,
         severity_filter=severity_filter, date_from=date_from, date_to=date_to,
         violation_stats=violation_stats,
         strike_standings=strike_standings, strike_watch=strike_watch,
         strike_window_days=STRIKE_WINDOW_DAYS, strike_threshold=STRIKE_THRESHOLD,
+        # Effective store scope for this page (int, or None = all stores), so the
+        # store picker reflects the topbar switcher as well as an explicit ?store=.
+        store_scope_id=scope_id,
         severity_meta=SEVERITY_META,
         warning_steps=WARNING_STEPS, warning_step_meta=WARNING_STEP_META,
         today=today_iso, now_time=datetime.now().strftime('%H:%M'),

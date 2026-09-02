@@ -197,6 +197,64 @@
 </div>
 
 {% if view == 'stats' %}
+{# ── Filter bar: store (owner only) + date range, staff, severity ─────────── #}
+<div class="card shadow-sm mb-4">
+  <div class="card-body py-3">
+    <form method="GET" action="/admin/violations/stats" class="row g-2 align-items-end">
+      {% if is_super_admin %}
+      <div class="col-6 col-md-3">
+        <label class="form-label small fw-semibold mb-1">
+          <i class="fas fa-store me-1 text-danger"></i>Store
+        </label>
+        <select name="store" class="form-select form-select-sm">
+          <option value="all" {% if store_scope_id is none %}selected{% endif %}>All stores</option>
+          {% for st in all_stores %}
+          <option value="{{ st.id }}" {% if store_scope_id == st.id %}selected{% endif %}>{{ st.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      {% endif %}
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">From</label>
+        <input type="date" name="date_from" class="form-control form-control-sm" value="{{ date_from }}">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">To</label>
+        <input type="date" name="date_to" class="form-control form-control-sm" value="{{ date_to }}">
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">Staff</label>
+        <select name="staff" class="form-select form-select-sm">
+          <option value="">All staff</option>
+          {% for s in staff %}
+          <option value="{{ s }}" {% if staff_filter == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-6 col-md-2">
+        <label class="form-label small fw-semibold mb-1">Severity</label>
+        <select name="severity" class="form-select form-select-sm">
+          <option value="">All severities</option>
+          {% for sev in ['minor','moderate','serious','critical'] %}
+          <option value="{{ sev }}" {% if severity_filter == sev %}selected{% endif %}>{{ sev|title }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="col-12 col-md-1 d-flex gap-2">
+        <button class="btn btn-sm btn-danger flex-fill"><i class="fas fa-filter"></i></button>
+        <a href="/admin/violations/stats" class="btn btn-sm btn-outline-secondary" title="Reset filters">
+          <i class="fas fa-rotate-left"></i>
+        </a>
+      </div>
+    </form>
+    {% if is_super_admin %}
+    <div class="small text-muted mt-2">
+      <i class="fas fa-circle-info me-1"></i>
+      Showing <strong>{% if store_scope_id is none %}all stores{% else %}{% for st in all_stores %}{% if store_scope_id == st.id %}{{ st.name }}{% endif %}{% endfor %}{% endif %}</strong>.
+    </div>
+    {% endif %}
+  </div>
+</div>
 {# ── Strike standings: 3+ active violations = review for termination ──────── #}
 {% if strike_standings %}
 <div class="card shadow-sm mb-4" style="border-top:4px solid #B71C1C">
