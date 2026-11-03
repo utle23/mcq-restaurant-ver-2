@@ -164,6 +164,9 @@
           <a href="/delivery/" class="nav-link-item {% if current_ep.startswith('delivery.') %}active{% endif %}" style="border-left-color:#2D6A4F">
             <i class="fas fa-truck-ramp-box fa-fw"></i><span>Delivery Inspection</span>
           </a>
+          <a href="/pate/receiving" class="nav-link-item {% if current_ep.startswith('pate.') %}active{% endif %}" style="border-left-color:#6D4C41">
+            <i class="fas fa-jar fa-fw"></i><span>Pâté Records</span>
+          </a>
         </div>
       </div>
 
@@ -390,7 +393,7 @@
     </header>
 
     {% set _daily_eps = ['dashboard','checklist_form','checklist_view','temperature_form','temperature_view'] %}
-    {% if user_role != 'kitchen' and (current_ep in _daily_eps or current_ep.startswith(('equipment.','prep.','defrost.','delivery.','packaging.'))) %}
+    {% if user_role != 'kitchen' and (current_ep in _daily_eps or current_ep.startswith(('equipment.','prep.','defrost.','delivery.','pate.','packaging.'))) %}
       {% include '_daily_tasks_bar.html' %}
     {% endif %}
 

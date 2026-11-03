@@ -1,0 +1,62 @@
+{# Shared header for the two Pâté pages: tabs, week navigation, PDF export. #}
+{% set _base = '/pate/receiving' if tab == 'receiving' else '/pate/defrost' %}
+<div class="pate-head mb-3">
+  <div class="d-flex flex-wrap align-items-center gap-2 mb-2">
+    <ul class="nav nav-pills pate-tabs">
+      <li class="nav-item">
+        <a class="nav-link {% if tab=='receiving' %}active{% endif %}" href="/pate/receiving?week={{ week_start }}">
+          <i class="fas fa-truck-ramp-box me-1"></i>Receiving</a>
+      </li>
+      <li class="nav-item">
+        <a class="nav-link {% if tab=='defrost' %}active{% endif %}" href="/pate/defrost?week={{ week_start }}">
+          <i class="fas fa-snowflake me-1"></i>Defrosting</a>
+      </li>
+    </ul>
+    <div class="ms-auto d-flex align-items-center gap-1 flex-wrap">
+      <a class="btn btn-sm btn-outline-secondary" href="{{ _base }}?week={{ prev_week }}" title="Previous week"><i class="fas fa-chevron-left"></i></a>
+      <form method="GET" action="{{ _base }}" class="d-inline">
+        <input type="date" name="week" value="{{ week_start }}" class="form-control form-control-sm d-inline-block"
+               style="width:auto" onchange="this.form.submit()" title="Jump to the week containing this date">
+      </form>
+      <a class="btn btn-sm btn-outline-secondary" href="{{ _base }}?week={{ next_week }}" title="Next week"><i class="fas fa-chevron-right"></i></a>
+      {% if week_start != this_week %}
+      <a class="btn btn-sm btn-link text-decoration-none" href="{{ _base }}">This week</a>
+      {% endif %}
+      <a class="btn btn-sm btn-outline-danger" href="{{ _base }}/pdf?week={{ week_start }}" title="Download the week as the paper form">
+        <i class="fas fa-file-pdf me-1"></i>PDF</a>
+    </div>
+  </div>
+  <div class="pate-meta">
+    <span><i class="fas fa-store me-1"></i>{{ 'Receiving store' if tab=='receiving' else 'Store' }}: <strong>{{ store_name }}</strong></span>
+    <span><i class="fas fa-calendar-week me-1"></i>Week: <strong>{{ week_label }}</strong></span>
+  </div>
+</div>
+
+<style>
+  .pate-tabs .nav-link { border-radius: 999px; padding: .35rem .9rem; font-weight: 600; color: #6D4C41; }
+  .pate-tabs .nav-link.active { background: #6D4C41; color: #fff; }
+  .pate-meta { display: flex; flex-wrap: wrap; gap: .4rem 1.4rem; font-size: .9rem; color: #555;
+               background: #FBF6F1; border: 1px solid #EFE3D7; border-radius: 10px; padding: .45rem .8rem; }
+  .pate-table th { font-size: .74rem; text-transform: none; color: #4E342E; background: #F5EDE6;
+                   white-space: nowrap; vertical-align: bottom; }
+  .pate-table td { font-size: .85rem; vertical-align: top; }
+  .pate-notes summary { cursor: pointer; font-weight: 600; color: #6D4C41; }
+  .pate-notes p { margin-bottom: .45rem; font-size: .88rem; }
+  .pate-check { display: flex; align-items: flex-start; gap: .5rem; padding: .45rem .6rem; border: 1px solid #E6E8EB;
+                border-radius: 8px; background: #fff; cursor: pointer; margin-bottom: .35rem; }
+  .pate-check input { width: 1.25rem; height: 1.25rem; margin-top: .05rem; flex: 0 0 auto; }
+  .pate-check.ok { border-color: #A5D6A7; background: #F1F8F1; }
+  .pate-seg { display: flex; gap: .4rem; }
+  .pate-seg label { flex: 1; text-align: center; border: 1.5px solid #D0D5DB; border-radius: 10px; padding: .5rem .3rem;
+                    cursor: pointer; font-weight: 600; user-select: none; }
+  .pate-seg input { display: none; }
+  .pate-seg input:checked + span { color: #fff; }
+  .pate-seg label:has(input:checked) { background: var(--seg, #6D4C41); border-color: var(--seg, #6D4C41); color: #fff; }
+  .pate-seg label.disabled { opacity: .4; cursor: not-allowed; }
+  .pate-live { font-size: .85rem; border-radius: 8px; padding: .45rem .65rem; display: none; }
+  .pate-live.show { display: block; }
+  .pate-live.bad  { background: #FDECEC; color: #B71C1C; border: 1px solid #F5C2C2; }
+  .pate-live.warn { background: #FFF6E5; color: #8A5300; border: 1px solid #F3D9A4; }
+  .pate-live.good { background: #EAF6EC; color: #1B5E20; border: 1px solid #B9DFBF; }
+  .badge-late { background: #FFF3E0; color: #E65100; border: 1px solid #FFCC80; font-weight: 600; }
+</style>

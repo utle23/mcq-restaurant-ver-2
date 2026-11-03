@@ -1,0 +1,355 @@
+{% extends "base.html" %}
+{% block title %}Pâté Defrosting Record{% endblock %}
+{% block topbar_title %}<span class="fw-bold"><i class="fas fa-snowflake me-2"></i>Pâté Defrosting Record</span>{% endblock %}
+
+{% macro t(v) %}{{ '%g'|format(v) if v is not none else '—' }}{% endmacro %}
+{% macro tc(v) %}{{ ('%g'|format(v) ~ '°C') if v is not none else '—' }}{% endmacro %}
+{% macro qty(v) %}{{ (v ~ ' tubs') if v is not none else '—' }}{% endmacro %}
+{% macro status_badge(r) %}
+  {% if r.status == 'thawing' %}<span class="badge bg-info text-dark"><i class="fas fa-snowflake me-1"></i>Thawing — check before use</span>
+  {% elif r.status == 'in_use' %}<span class="badge bg-success"><i class="fas fa-circle-check me-1"></i>Passed — in use</span>
+  {% elif r.status == 'failed' %}<span class="badge bg-danger"><i class="fas fa-ban me-1"></i>FAILED — do not use</span>
+  {% else %}<span class="badge bg-secondary">Closed</span>{% endif %}
+{% endmacro %}
+
+{% block content %}
+<datalist id="staffList">{% for s in staff %}<option value="{{ s }}">{% endfor %}</datalist>
+
+{% include '_pate_header.html' %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+  <div class="small text-muted">One row per batch: record it when moving from freezer to fridge, then check it before first use.</div>
+  <button type="button" class="btn btn-primary" onclick="openMove()">
+    <i class="fas fa-arrow-right-to-bracket me-1"></i>Move a batch to the fridge
+  </button>
+</div>
+
+{% if ready %}
+<div class="card border-0 shadow-sm mb-3" style="border-left:4px solid #1565C0 !important">
+  <div class="card-body py-2 px-3">
+    <div class="fw-semibold small mb-1" style="color:#1565C0"><i class="fas fa-box-open me-1"></i>Accepted batches not yet defrosting</div>
+    <div class="d-flex flex-wrap gap-2">
+      {% for r in ready %}
+      <a class="btn btn-sm btn-outline-primary" href="/pate/defrost?week={{ week_start }}&from_receipt={{ r.id }}">
+        <i class="fas fa-snowflake me-1"></i>Batch {{ r.batch_id }} · {{ r.quantity if r.quantity is not none else '?' }} tubs · recv {{ r.received_on }}
+      </a>
+      {% endfor %}
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<!-- Open batches: next step for each -->
+{% if open_rows %}
+<h6 class="section-heading mt-2"><i class="fas fa-list-check me-2"></i>Open batches</h6>
+{% for r in open_rows %}
+<div class="card shadow-sm mb-3" style="border-left:4px solid {% if r.status=='failed' %}#C62828{% elif r.status=='in_use' %}#2E7D32{% else %}#0288D1{% endif %}">
+  <div class="card-header bg-white d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-bold">Pâté · Batch {{ r.batch_id }}</span>
+    {{ status_badge(r) }}
+    {% if r.late %}<span class="badge badge-late">Late entry</span>{% endif %}
+    <span class="ms-auto small text-muted">
+      {% if is_admin %}
+      <button type="button" class="btn btn-sm btn-link text-secondary p-0 me-2" onclick='openEdit({{ r|tojson }})' title="Edit"><i class="fas fa-pen"></i></button>
+      <form method="POST" action="/pate/defrost/{{ r.id }}/delete" class="d-inline" data-no-autosave
+            onsubmit="return confirm('Delete this defrosting row?')">
+        <button class="btn btn-sm btn-link text-danger p-0" title="Delete"><i class="fas fa-trash"></i></button>
+      </form>
+      {% endif %}
+    </span>
+  </div>
+  <div class="card-body py-2">
+    <div class="d-flex flex-wrap gap-3 small mb-2">
+      <span><i class="fas fa-clock me-1 text-muted"></i>Moved to fridge <strong>{{ r.moved_on }} {{ r.moved_time }}</strong></span>
+      <span>Qty <strong>{{ qty(r.quantity) }}</strong></span>
+      <span>Freezer <strong>{{ tc(r.freezer_temp) }}</strong></span>
+      <span>Fridge{% if r.fridge_id %} {{ r.fridge_id }}{% endif %} <strong class="{% if r.fridge_bad %}text-danger{% endif %}">{{ tc(r.fridge_temp) }}</strong></span>
+      {% if r.use_by_date %}<span>Use-by <strong>{{ r.use_by_date }}</strong></span>{% endif %}
+      <span class="text-muted">by {{ r.moved_by }}</span>
+    </div>
+
+    {% if r.status == 'thawing' %}
+    <!-- Stage 2: check before first use -->
+    <form method="POST" action="/pate/defrost/{{ r.id }}/check" id="pateCheck{{ r.id }}" class="pate-stage border rounded-3 p-2 bg-light"
+          data-fridge="{{ r.fridge_temp if r.fridge_temp is not none else '' }}" onsubmit="return checkSubmit(this)">
+      <div class="fw-semibold small mb-2"><i class="fas fa-thermometer-half me-1"></i>Check before first use</div>
+      <div class="row g-2">
+        <div class="col-6 col-md-3"><label class="form-label small mb-0">Date first used</label>
+          <input type="date" name="used_on" value="{{ today }}" class="form-control form-control-sm" required></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0">Time</label>
+          <input type="time" name="used_time" value="{{ now_time }}" class="form-control form-control-sm"></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0">Centre °C *</label>
+          <input type="number" step="0.1" inputmode="decimal" name="centre_temp" class="form-control" required></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0">Outer portion °C *</label>
+          <input type="number" step="0.1" inputmode="decimal" name="outer_temp" class="form-control" required></div>
+        <div class="col-12 col-md-3"><label class="form-label small mb-0">Staff initials *</label>
+          <input type="text" name="checked_by" list="staffList" class="form-control form-control-sm" required></div>
+      </div>
+      <div class="row g-2 mt-1">
+        {% for key, label in defrost_checks %}
+        <div class="col-md-4"><label class="pate-check mb-0"><input type="checkbox" name="{{ key }}" value="1"><span>{{ label }}</span></label></div>
+        {% endfor %}
+      </div>
+      <div class="pate-live mt-2" data-live></div>
+      <div class="mt-2" data-action-wrap style="display:none">
+        <label class="form-label small fw-semibold mb-0">Action * (isolate, notify the manager)</label>
+        <input type="text" name="check_action" class="form-control form-control-sm" placeholder="e.g. Isolated in cool room, manager notified, to discard">
+      </div>
+      <div class="text-end mt-2"><button class="btn btn-sm btn-primary"><i class="fas fa-save me-1"></i>Save check</button></div>
+    </form>
+    {% else %}
+    <div class="small mb-2">
+      <i class="fas fa-thermometer-half me-1 text-muted"></i>Checked {{ r.used_on }} {{ r.used_time }} by {{ r.checked_by }} —
+      centre <strong>{{ tc(r.centre_temp) }}</strong>, outer <strong>{{ tc(r.outer_temp) }}</strong>,
+      highest <strong class="{% if r.highest is not none and r.highest > chilled_max %}text-danger{% endif %}">{{ tc(r.highest) }}</strong>
+      {% if r.check_action %}<div class="text-danger mt-1"><i class="fas fa-flag me-1"></i>Action: {{ r.check_action }}</div>{% endif %}
+    </div>
+    {% if r.eod_action == 'keep' %}
+    <div class="small text-muted mb-2"><i class="fas fa-moon me-1"></i>Last end of day {{ r.eod_on }}: {{ r.eod_balance }} tubs kept refrigerated{% if r.eod_note %} — {{ r.eod_note }}{% endif %} ({{ r.eod_by }})</div>
+    {% endif %}
+    <!-- Stage 3: end of day -->
+    <form method="POST" action="/pate/defrost/{{ r.id }}/eod" id="pateEod{{ r.id }}" class="border rounded-3 p-2 bg-light">
+      <div class="fw-semibold small mb-2"><i class="fas fa-moon me-1"></i>End of day</div>
+      <div class="row g-2 align-items-end">
+        <div class="col-6 col-md-2"><label class="form-label small mb-0">Date</label>
+          <input type="date" name="eod_on" value="{{ today }}" class="form-control form-control-sm" required></div>
+        <div class="col-6 col-md-2"><label class="form-label small mb-0">Tubs remaining *</label>
+          <input type="number" min="0" step="1" inputmode="numeric" name="eod_balance" class="form-control form-control-sm" required></div>
+        <div class="col-12 col-md-3"><label class="form-label small mb-0">Action *</label>
+          <select name="eod_action" class="form-select form-select-sm" required>
+            <option value="">— choose —</option>
+            {% for k, v in eod_actions.items() %}
+              {% if r.status != 'failed' or k == 'discard' %}<option value="{{ k }}">{{ v }}</option>{% endif %}
+            {% endfor %}
+          </select></div>
+        <div class="col-7 col-md-3"><label class="form-label small mb-0">Note</label>
+          <input type="text" name="eod_note" class="form-control form-control-sm"></div>
+        <div class="col-5 col-md-2"><label class="form-label small mb-0">Initials *</label>
+          <input type="text" name="eod_by" list="staffList" class="form-control form-control-sm" required></div>
+      </div>
+      <div class="text-end mt-2"><button class="btn btn-sm btn-dark"><i class="fas fa-save me-1"></i>Save end of day</button></div>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endfor %}
+{% endif %}
+
+<!-- Week record (paper layout) -->
+<h6 class="section-heading mt-4"><i class="fas fa-table me-2"></i>Week record</h6>
+{% if not rows %}
+<div class="text-center text-muted py-4 border rounded-3 bg-white">No batches moved to the fridge this week.</div>
+{% else %}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0 pate-table">
+      <thead><tr>
+        <th>Food / batch ID</th><th>Moved to fridge</th><th>Qty</th><th>Freezer °C</th><th>Fridge °C</th>
+        <th>First used</th><th>Pâté temp before use °C</th><th>Check result</th><th>End of day</th><th>Staff</th>
+      </tr></thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td><div class="fw-semibold">Pâté</div><div class="small">Batch: <strong>{{ r.batch_id }}</strong></div>
+            {% if r.fridge_id %}<div class="small text-muted">Fridge {{ r.fridge_id }}</div>{% endif %}
+            {% if r.late %}<span class="badge badge-late">Late entry</span>{% endif %}</td>
+          <td class="small text-nowrap">{{ r.moved_on }}<div class="text-muted">{{ r.moved_time }}</div></td>
+          <td class="small text-nowrap">{{ qty(r.quantity) }}</td>
+          <td class="small">{{ t(r.freezer_temp) }}</td>
+          <td><span class="badge {% if r.fridge_bad %}bg-danger{% else %}bg-success{% endif %}">{{ t(r.fridge_temp) }}</span></td>
+          <td class="small text-nowrap">{% if r.used_on %}{{ r.used_on }}<div class="text-muted">{{ r.used_time }}</div>{% else %}—{% endif %}</td>
+          <td class="small">
+            {% if r.highest is not none %}
+              <span class="badge {% if r.highest > chilled_max %}bg-danger{% else %}bg-success{% endif %}">{{ t(r.highest) }}</span>
+              <div class="text-muted">centre {{ t(r.centre_temp) }} · outer {{ t(r.outer_temp) }}</div>
+            {% else %}—{% endif %}
+          </td>
+          <td class="small">
+            {% if r.check_result == 'pass' %}<span class="badge bg-success">Pass</span>
+            {% elif r.check_result == 'fail' %}<span class="badge bg-danger">FAIL</span><div class="text-danger">{{ r.check_action }}</div>
+            {% else %}<span class="text-muted">Not checked yet</span>{% endif %}
+          </td>
+          <td class="small">{% if r.eod_action %}{{ r.eod_balance }} tubs<div class="text-muted">{{ eod_actions.get(r.eod_action, '') }}{% if r.eod_note %} — {{ r.eod_note }}{% endif %}</div>{% else %}—{% endif %}</td>
+          <td class="small">{{ [r.moved_by, r.checked_by, r.eod_by]|select|join(' / ') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<details class="pate-notes card card-body border-0 shadow-sm mt-3" open>
+  <summary><i class="fas fa-book-open me-1"></i>Procedure</summary>
+  <div class="mt-2">{% for head, body in notes %}<p><strong>{{ head }}:</strong> {{ body }}</p>{% endfor %}</div>
+</details>
+
+{% include '_pate_verification.html' %}
+
+<!-- Stage 1: move to fridge -->
+<div class="modal fade" id="moveModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-fullscreen-sm-down"><div class="modal-content">
+    <form method="POST" action="/pate/defrost/add" id="moveForm" data-draft-scope="pate-move:{{ store_id }}"{% if prefill %} data-no-autosave{% endif %}>
+      <input type="hidden" name="receipt_id" value="{{ prefill.id if prefill else '' }}">
+      <div class="modal-header">
+        <h6 class="modal-title"><i class="fas fa-arrow-right-to-bracket me-1"></i>Move a batch from freezer to fridge</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        {% if prefill %}<div class="alert alert-info py-2 small mb-2"><i class="fas fa-link me-1"></i>From receipt: batch {{ prefill.batch_id }} received {{ prefill.received_on }} from {{ prefill.sending_store or '—' }}.</div>{% endif %}
+        <div class="row g-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Batch ID *</label>
+            <input type="text" name="batch_id" value="{{ prefill.batch_id if prefill else '' }}" class="form-control" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Fridge ID</label>
+            <input type="text" name="fridge_id" class="form-control" placeholder="e.g. Fridge 2"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Quantity to defrost (tubs)</label>
+            <input type="number" min="0" step="1" inputmode="numeric" name="quantity" value="{{ prefill.quantity if prefill and prefill.quantity is not none else '' }}" class="form-control"></div>
+          <div class="col-6 col-md-4"><label class="form-label small fw-semibold">Date moved</label>
+            <input type="date" name="moved_on" value="{{ today }}" class="form-control" required></div>
+          <div class="col-6 col-md-4"><label class="form-label small fw-semibold">Time (thawing start)</label>
+            <input type="time" name="moved_time" value="{{ now_time }}" class="form-control"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Use-by (label)</label>
+            <input type="date" name="use_by_date" value="{{ prefill.use_by_date if prefill else '' }}" class="form-control"></div>
+          <div class="col-6 col-md-4"><label class="form-label small fw-semibold">Freezer temp °C</label>
+            <input type="number" step="0.1" inputmode="decimal" name="freezer_temp" class="form-control form-control-lg" placeholder="e.g. -18"></div>
+          <div class="col-6 col-md-4"><label class="form-label small fw-semibold">Fridge temp °C *</label>
+            <input type="number" step="0.1" inputmode="decimal" name="fridge_temp" class="form-control form-control-lg" required oninput="moveLive(this)"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Staff initials *</label>
+            <input type="text" name="moved_by" list="staffList" class="form-control" required></div>
+        </div>
+        <div class="pate-live mt-2" id="moveLiveBox"></div>
+        <div class="small text-muted mt-2">Label the tubs with batch ID, thawing start time, opening time and use-by date per supplier instructions. Do not assume a standard shelf life after thawing.</div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="submit" class="btn btn-primary"><i class="fas fa-save me-1"></i>Save</button>
+        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      </div>
+    </form>
+  </div></div>
+</div>
+
+{% if is_admin %}
+<!-- Admin edit (stage 1 + check) -->
+<div class="modal fade" id="editModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-fullscreen-sm-down"><div class="modal-content">
+    <form method="POST" id="editForm" data-no-autosave>
+      <div class="modal-header">
+        <h6 class="modal-title"><i class="fas fa-pen me-1"></i>Edit defrosting row</h6>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="row g-2">
+          <div class="col-md-4"><label class="form-label small fw-semibold">Batch ID *</label><input type="text" name="batch_id" class="form-control form-control-sm" required></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Fridge ID</label><input type="text" name="fridge_id" class="form-control form-control-sm"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Quantity (tubs)</label><input type="number" min="0" name="quantity" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-3"><label class="form-label small fw-semibold">Date moved</label><input type="date" name="moved_on" class="form-control form-control-sm" required></div>
+          <div class="col-6 col-md-3"><label class="form-label small fw-semibold">Time</label><input type="time" name="moved_time" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-3"><label class="form-label small fw-semibold">Freezer °C</label><input type="number" step="0.1" name="freezer_temp" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-3"><label class="form-label small fw-semibold">Fridge °C</label><input type="number" step="0.1" name="fridge_temp" class="form-control form-control-sm"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Use-by</label><input type="date" name="use_by_date" class="form-control form-control-sm"></div>
+          <div class="col-md-4"><label class="form-label small fw-semibold">Moved by</label><input type="text" name="moved_by" list="staffList" class="form-control form-control-sm"></div>
+        </div>
+        <hr>
+        <div class="row g-2">
+          <div class="col-6 col-md-3"><label class="form-label small fw-semibold">First used</label><input type="date" name="used_on" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-2"><label class="form-label small fw-semibold">Time</label><input type="time" name="used_time" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-2"><label class="form-label small fw-semibold">Centre °C</label><input type="number" step="0.1" name="centre_temp" class="form-control form-control-sm"></div>
+          <div class="col-6 col-md-2"><label class="form-label small fw-semibold">Outer °C</label><input type="number" step="0.1" name="outer_temp" class="form-control form-control-sm"></div>
+          <div class="col-md-3"><label class="form-label small fw-semibold">Checked by</label><input type="text" name="checked_by" list="staffList" class="form-control form-control-sm"></div>
+          {% for key, label in defrost_checks %}
+          <div class="col-md-4"><label class="pate-check mb-0"><input type="checkbox" name="{{ key }}" value="1"><span>{{ label }}</span></label></div>
+          {% endfor %}
+          <div class="col-12"><label class="form-label small fw-semibold">Check action</label><input type="text" name="check_action" class="form-control form-control-sm"></div>
+        </div>
+        <div class="small text-muted mt-2">The check result is recalculated from the readings when you save.</div>
+      </div>
+      <div class="modal-footer py-2">
+        <button type="submit" class="btn btn-sm btn-success"><i class="fas fa-save me-1"></i>Save</button>
+        <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+      </div>
+    </form>
+  </div></div>
+</div>
+{% endif %}
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const MAX = {{ chilled_max }};
+  const CHECKS = {{ defrost_checks|tojson }};
+  let moveModal = null, editModal = null;
+
+  window.openMove = function () {
+    if (!moveModal) moveModal = new bootstrap.Modal(document.getElementById('moveModal'));
+    moveModal.show();
+  };
+  window.moveLive = function (inp) {
+    const box = document.getElementById('moveLiveBox');
+    const v = parseFloat(inp.value);
+    if (isNaN(v)) { box.className = 'pate-live'; return; }
+    if (v > MAX) {
+      box.className = 'pate-live show bad';
+      box.innerHTML = '<i class="fas fa-triangle-exclamation me-1"></i>Fridge at ' + v + '°C — pâté must thaw in a fridge at ≤' + MAX + '°C. Use another fridge and tell the manager.';
+    } else {
+      box.className = 'pate-live show good';
+      box.innerHTML = '<i class="fas fa-circle-check me-1"></i>Fridge OK for thawing.';
+    }
+  };
+
+  function num(f, n) { const s = (f.elements[n].value || '').trim(); return s === '' ? null : parseFloat(s); }
+  function evalCheck(f) {
+    const fails = [];
+    const fridge = f.dataset.fridge === '' ? null : parseFloat(f.dataset.fridge);
+    if (fridge === null) fails.push('Fridge temperature not recorded');
+    else if (fridge > MAX) fails.push('Fridge at ' + fridge + '°C');
+    const c = num(f, 'centre_temp'), o = num(f, 'outer_temp');
+    if (c !== null && c > MAX) fails.push('Centre at ' + c + '°C (must be ≤' + MAX + '°C)');
+    if (o !== null && o > MAX) fails.push('Outer portion at ' + o + '°C (must be ≤' + MAX + '°C)');
+    CHECKS.forEach(([k, label]) => { if (!f.elements[k].checked) fails.push(label + ' — not confirmed'); });
+    return { fails, complete: c !== null && o !== null, highest: (c === null && o === null) ? null : Math.max(c ?? -999, o ?? -999) };
+  }
+  function refresh(f) {
+    f.querySelectorAll('.pate-check').forEach(l => l.classList.toggle('ok', l.querySelector('input').checked));
+    const r = evalCheck(f), live = f.querySelector('[data-live]'), wrap = f.querySelector('[data-action-wrap]');
+    const anyInput = r.highest !== null || CHECKS.some(([k]) => f.elements[k].checked);
+    if (!anyInput) { live.className = 'pate-live'; wrap.style.display = 'none'; f.elements.check_action.required = false; return; }
+    if (r.fails.length) {
+      live.className = 'pate-live show bad';
+      live.innerHTML = '<strong><i class="fas fa-ban me-1"></i>FAIL — do not use.</strong> Isolate the batch and notify the manager.' +
+        '<ul class="mb-0 ps-3 mt-1">' + r.fails.map(x => '<li>' + x + '</li>').join('') + '</ul>';
+      wrap.style.display = ''; f.elements.check_action.required = true;
+    } else if (r.complete) {
+      live.className = 'pate-live show good';
+      live.innerHTML = '<i class="fas fa-circle-check me-1"></i>PASS — highest reading ' + r.highest + '°C. OK to use.';
+      wrap.style.display = 'none'; f.elements.check_action.required = false;
+    } else { live.className = 'pate-live'; wrap.style.display = 'none'; f.elements.check_action.required = false; }
+  }
+  window.checkSubmit = function (f) {
+    refresh(f);
+    const r = evalCheck(f);
+    if (r.fails.length && !f.elements.check_action.value.trim()) { f.elements.check_action.focus(); return false; }
+    if (r.fails.length) return confirm('This batch FAILS the check and will be marked "do not use". Save?');
+    return true;
+  };
+  document.querySelectorAll('form.pate-stage').forEach(f => {
+    f.addEventListener('input', () => refresh(f));
+    f.addEventListener('change', () => refresh(f));
+    document.addEventListener('DOMContentLoaded', () => refresh(f));
+  });
+
+  window.openEdit = function (r) {
+    if (!editModal) editModal = new bootstrap.Modal(document.getElementById('editModal'));
+    const f = document.getElementById('editForm');
+    f.action = '/pate/defrost/' + r.id + '/edit';
+    ['batch_id','fridge_id','quantity','moved_on','moved_time','freezer_temp','fridge_temp','use_by_date','moved_by',
+     'used_on','used_time','centre_temp','outer_temp','checked_by','check_action']
+      .forEach(k => { f.elements[k].value = (r[k] === null || r[k] === undefined) ? '' : r[k]; });
+    CHECKS.forEach(([k]) => { f.elements[k].checked = !!r[k]; });
+    editModal.show();
+  };
+
+  {% if prefill %}document.addEventListener('DOMContentLoaded', openMove);{% endif %}
+})();
+</script>
+{% endblock %}

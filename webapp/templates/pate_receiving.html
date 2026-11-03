@@ -1,0 +1,322 @@
+{% extends "base.html" %}
+{% block title %}Pâté Receiving Record{% endblock %}
+{% block topbar_title %}<span class="fw-bold"><i class="fas fa-jar me-2"></i>Pâté Receiving Record</span>{% endblock %}
+
+{% block content %}
+<datalist id="staffList">{% for s in staff %}<option value="{{ s }}">{% endfor %}</datalist>
+<datalist id="sendingList">{% for s in sending_options %}<option value="{{ s }}">{% endfor %}</datalist>
+
+{% include '_pate_header.html' %}
+
+<div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
+  <div class="small text-muted">One row per batch received from another store or the production kitchen. Check before accepting.</div>
+  <button type="button" class="btn btn-success" onclick="openReceipt()">
+    <i class="fas fa-plus me-1"></i>Record a batch received
+  </button>
+</div>
+
+{% if not rows %}
+<div class="text-center text-muted py-5 border rounded-3 bg-white">
+  <i class="fas fa-jar fa-2x mb-2 d-block opacity-50"></i>
+  No pâté received this week. Tap <strong>Record a batch received</strong> when a batch arrives.
+</div>
+{% else %}
+<div class="card shadow-sm">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0 pate-table">
+      <thead>
+        <tr>
+          <th>Food / batch ID</th>
+          <th>Sending store / kitchen</th>
+          <th>Qty</th>
+          <th>Received</th>
+          <th>Condition</th>
+          <th>Temp on receipt</th>
+          <th>Packaging / label</th>
+          <th>Decision</th>
+          <th>Action / comments</th>
+          <th>Receiver</th>
+          <th></th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        {% set temp_bad = r.condition == 'chilled' and r.temp_c is not none and r.temp_c > chilled_max %}
+        <tr class="{% if r.decision != 'accept' %}table-warning{% endif %}">
+          <td>
+            <div class="fw-semibold">Pâté</div>
+            <div class="small">Batch: <strong>{{ r.batch_id }}</strong></div>
+            {% if r.late %}<span class="badge badge-late mt-1" title="Entered on a later day than the receipt date">Late entry</span>{% endif %}
+          </td>
+          <td class="small">{% if r.sending_store %}{{ r.sending_store }} <i class="fas fa-arrow-right mx-1 text-muted"></i>{{ store_name }}{% else %}—{% endif %}</td>
+          <td class="small text-nowrap">{% if r.quantity is not none %}{{ r.quantity }} tubs{% else %}—{% endif %}</td>
+          <td class="small text-nowrap">{{ r.received_on }}{% if r.received_time %}<div class="text-muted">{{ r.received_time }}</div>{% endif %}</td>
+          <td class="small">
+            {% if r.condition == 'chilled' %}
+              <span class="badge bg-info text-dark">Chilled</span>
+            {% else %}
+              <span class="badge bg-primary">Frozen</span>
+              <div class="{% if r.frozen_solid %}text-success{% else %}text-danger fw-semibold{% endif %} mt-1">
+                {% if r.frozen_solid %}<i class="fas fa-check me-1"></i>Solid{% else %}<i class="fas fa-xmark me-1"></i>Not solid{% endif %}
+              </div>
+            {% endif %}
+          </td>
+          <td class="small text-nowrap">
+            <span class="badge {% if temp_bad %}bg-danger{% elif r.advisory %}bg-warning text-dark{% else %}bg-success{% endif %} fs-6">{{ '%g'|format(r.temp_c) if r.temp_c is not none else '—' }}°C</span>
+            <div class="text-muted mt-1">{{ methods.get(r.temp_method, r.temp_method) }}</div>
+            {% if r.advisory %}<div class="text-warning-emphasis small mt-1" style="white-space:normal" title="{{ r.advisory }}"><i class="fas fa-triangle-exclamation me-1"></i>Above {{ '%g'|format(frozen_advisory) }}°C — verify vs supplier spec</div>{% endif %}
+          </td>
+          <td class="small" style="min-width:130px">
+            {% if not r.pkg_missing %}
+              <div class="text-success"><i class="fas fa-check fa-fw"></i>All 4 checks OK</div>
+            {% else %}
+              {% for label in r.pkg_missing %}
+              <div class="text-danger fw-semibold"><i class="fas fa-xmark fa-fw"></i>{{ label }}</div>
+              {% endfor %}
+            {% endif %}
+            {% if r.use_by_date %}<div class="text-muted mt-1">Use-by {{ r.use_by_date }}</div>{% endif %}
+          </td>
+          <td>
+            {% if r.decision == 'accept' %}<span class="badge bg-success">Accept</span>
+            {% elif r.decision == 'reject' %}<span class="badge bg-danger">Reject</span>
+            {% else %}<span class="badge bg-warning text-dark">Hold</span>{% endif %}
+            {% if r.failures %}
+              <ul class="small text-danger ps-3 mb-0 mt-1" style="min-width:160px">
+                {% for f in r.failures %}<li>{{ f }}</li>{% endfor %}
+              </ul>
+            {% endif %}
+          </td>
+          <td class="small" style="min-width:140px">{{ r.action or '—' }}</td>
+          <td class="small">{{ r.receiver or '—' }}</td>
+          <td class="text-end text-nowrap">
+            {% if r.decision == 'accept' and r.condition == 'frozen' %}
+              {% if r.defrost_count %}
+                <a class="btn btn-sm btn-outline-secondary" href="/pate/defrost?week={{ week_start }}" title="Defrosting record exists">
+                  <i class="fas fa-snowflake me-1"></i>Defrosting</a>
+              {% else %}
+                <a class="btn btn-sm btn-outline-primary" href="/pate/defrost?from_receipt={{ r.id }}" title="Start a defrosting record for this batch">
+                  <i class="fas fa-snowflake me-1"></i>Start defrost</a>
+              {% endif %}
+            {% endif %}
+            {% if is_admin %}
+              <button type="button" class="btn btn-sm btn-link text-secondary p-0 ms-2" title="Edit"
+                      onclick='openReceipt({{ r|tojson }})'><i class="fas fa-pen"></i></button>
+              <form method="POST" action="/pate/receiving/{{ r.id }}/delete" class="d-inline"
+                    onsubmit="return confirm('Delete this receiving row?')" data-no-autosave>
+                <button class="btn btn-sm btn-link text-danger p-0 ms-2" title="Delete"><i class="fas fa-trash"></i></button>
+              </form>
+            {% endif %}
+          </td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+{% endif %}
+
+<!-- Procedure notes (from the paper form) -->
+<details class="pate-notes card card-body border-0 shadow-sm mt-3" open>
+  <summary><i class="fas fa-book-open me-1"></i>Procedure</summary>
+  <div class="mt-2">
+    {% for head, body in notes %}<p><strong>{{ head }}:</strong> {{ body }}</p>{% endfor %}
+  </div>
+</details>
+
+{% include '_pate_verification.html' %}
+
+<!-- Record / edit modal -->
+<div class="modal fade" id="receiptModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable modal-fullscreen-sm-down">
+    <div class="modal-content">
+      <form method="POST" id="receiptForm" action="/pate/receiving/add" data-draft-scope="pate-receive:{{ store_id }}"
+            onsubmit="return receiptSubmit(event)">
+        <div class="modal-header">
+          <h6 class="modal-title" id="receiptTitle"><i class="fas fa-jar me-1"></i>Record a batch received</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-2">
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Batch ID *</label>
+              <input type="text" name="batch_id" class="form-control" placeholder="from the label" required>
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold">Sending store / kitchen</label>
+              <input type="text" name="sending_store" list="sendingList" class="form-control" placeholder="e.g. MCQ Morley">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label small fw-semibold">Quantity (tubs)</label>
+              <input type="number" name="quantity" min="0" step="1" inputmode="numeric" class="form-control">
+            </div>
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold">Received date</label>
+              <input type="date" name="received_on" value="{{ today }}" class="form-control" required>
+            </div>
+            <div class="col-6 col-md-3">
+              <label class="form-label small fw-semibold">Time</label>
+              <input type="time" name="received_time" value="{{ now_time }}" class="form-control">
+            </div>
+            <div class="col-md-5">
+              <label class="form-label small fw-semibold">Use-by date (label)</label>
+              <input type="date" name="use_by_date" class="form-control">
+            </div>
+          </div>
+
+          <hr class="my-3">
+          <label class="form-label small fw-semibold">Condition on receipt *</label>
+          <div class="pate-seg mb-2">
+            <label style="--seg:#1565C0"><input type="radio" name="condition" value="frozen" checked data-no-autosave><span><i class="fas fa-snowflake me-1"></i>Frozen</span></label>
+            <label style="--seg:#00838F"><input type="radio" name="condition" value="chilled" data-no-autosave><span><i class="fas fa-temperature-low me-1"></i>Chilled</span></label>
+          </div>
+          <label class="pate-check" id="frozenSolidRow">
+            <input type="checkbox" name="frozen_solid" value="1">
+            <span>Frozen solid with <strong>no signs of thawing</strong></span>
+          </label>
+
+          <div class="row g-2 mt-1">
+            <div class="col-6 col-md-4">
+              <label class="form-label small fw-semibold">Pâté temp on receipt (°C) *</label>
+              <input type="number" name="temp_c" step="0.1" inputmode="decimal" class="form-control form-control-lg" placeholder="actual reading" required>
+            </div>
+            <div class="col-6 col-md-5">
+              <label class="form-label small fw-semibold">How measured</label>
+              <select name="temp_method" class="form-select form-select-lg">
+                {% for k, v in methods.items() %}<option value="{{ k }}">{{ v }}</option>{% endfor %}
+              </select>
+            </div>
+          </div>
+          <div class="small text-muted mt-1">Use a clean, sanitised probe. Do not use the vehicle or fridge display.</div>
+
+          <hr class="my-3">
+          <label class="form-label small fw-semibold">Packaging / label check *</label>
+          {% for key, label in pkg_checks %}
+          <label class="pate-check"><input type="checkbox" name="{{ key }}" value="1"><span>{{ label }}</span></label>
+          {% endfor %}
+
+          <div id="receiptLive" class="pate-live mt-2"></div>
+
+          <hr class="my-3">
+          <label class="form-label small fw-semibold">Decision *</label>
+          <div class="pate-seg mb-2">
+            <label style="--seg:#2E7D32" id="decAcceptLbl"><input type="radio" name="decision" value="accept" required data-no-autosave><span>Accept</span></label>
+            <label style="--seg:#F9A825"><input type="radio" name="decision" value="hold" data-no-autosave><span>Hold</span></label>
+            <label style="--seg:#C62828"><input type="radio" name="decision" value="reject" data-no-autosave><span>Reject</span></label>
+          </div>
+          <div class="row g-2">
+            <div class="col-md-8">
+              <label class="form-label small fw-semibold" id="actionLabel">Action / comments</label>
+              <textarea name="action_text" rows="2" class="form-control" placeholder="Reason and action if rejected or on hold (e.g. isolated in cool room, manager notified)"></textarea>
+            </div>
+            <div class="col-md-4">
+              <label class="form-label small fw-semibold">Receiver initials *</label>
+              <input type="text" name="receiver" list="staffList" class="form-control" required>
+            </div>
+          </div>
+        </div>
+        <div class="modal-footer py-2">
+          <button type="submit" class="btn btn-success"><i class="fas fa-save me-1"></i>Save</button>
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
+        </div>
+      </form>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  const CHILLED_MAX = {{ chilled_max }}, FROZEN_ADV = {{ frozen_advisory }};
+  const PKG = {{ pkg_checks|tojson }};
+  const form = document.getElementById('receiptForm');
+  const live = document.getElementById('receiptLive');
+  let modal = null;
+
+  function val(name) { const el = form.elements[name]; return el ? el.value : ''; }
+  function radio(name) { const el = form.querySelector('input[name="' + name + '"]:checked'); return el ? el.value : ''; }
+  function checked(name) { const el = form.elements[name]; return !!(el && el.checked); }
+
+  function failures() {
+    const out = [];
+    const cond = radio('condition');
+    const t = val('temp_c').trim() === '' ? null : parseFloat(val('temp_c'));
+    if (t === null || isNaN(t)) out.push('No temperature reading yet');
+    if (cond === 'chilled') { if (t !== null && t > CHILLED_MAX) out.push('Chilled pâté at ' + t + '°C — must be ≤' + CHILLED_MAX + '°C'); }
+    else if (!checked('frozen_solid')) out.push('Frozen solid, no signs of thawing — not confirmed');
+    PKG.forEach(([k, label]) => { if (!checked(k)) out.push(label + ' — not confirmed'); });
+    return out;
+  }
+
+  window.receiptRefresh = function () {
+    const cond = radio('condition');
+    document.getElementById('frozenSolidRow').style.display = cond === 'frozen' ? '' : 'none';
+    form.querySelectorAll('.pate-check').forEach(l => {
+      const i = l.querySelector('input'); l.classList.toggle('ok', !!(i && i.checked));
+    });
+    const fails = failures();
+    const t = parseFloat(val('temp_c'));
+    const accept = form.querySelector('input[name="decision"][value="accept"]');
+    const acceptLbl = document.getElementById('decAcceptLbl');
+    // A real failure (chilled above the limit) vs checks simply not ticked yet.
+    const tempFail = cond === 'chilled' && !isNaN(t) && t > CHILLED_MAX;
+    const pending = fails.filter(f => !f.startsWith('Chilled pâté'));
+    accept.disabled = fails.length > 0; acceptLbl.classList.toggle('disabled', fails.length > 0);
+    if (accept.disabled && accept.checked) accept.checked = false;
+    if (tempFail) {
+      live.className = 'pate-live show bad';
+      live.innerHTML = '<strong><i class="fas fa-ban me-1"></i>Do not release this batch.</strong> Chilled pâté at ' + t +
+        '°C — must be ≤' + CHILLED_MAX + '°C. Reject or hold it, notify the manager and record the action.' +
+        (pending.length ? '<div class="mt-1 small">Also not confirmed: ' + pending.join('; ') + '</div>' : '');
+    } else if (pending.length) {
+      live.className = 'pate-live show warn';
+      live.innerHTML = '<i class="fas fa-list-check me-1"></i><strong>To accept, confirm:</strong><ul class="mb-0 ps-3 mt-1">' +
+        pending.map(f => '<li>' + f.replace(' — not confirmed', '') + '</li>').join('') +
+        '</ul><div class="small mt-1">If any of these fail, choose Hold or Reject and record the action.</div>';
+    } else if (cond === 'frozen' && !isNaN(t) && t > FROZEN_ADV) {
+      live.className = 'pate-live show warn';
+      live.innerHTML = '<i class="fas fa-triangle-exclamation me-1"></i>All checks ticked. Frozen reading ' + t + '°C is above ' + FROZEN_ADV + '°C — check against the supplier’s frozen delivery conditions before accepting.';
+    } else {
+      live.className = 'pate-live show good';
+      live.innerHTML = '<i class="fas fa-circle-check me-1"></i>All acceptance checks passed.';
+    }
+    const dec = radio('decision');
+    form.elements['action_text'].required = (dec === 'reject' || dec === 'hold');
+    document.getElementById('actionLabel').textContent = form.elements['action_text'].required
+      ? 'Reason & action * (manager / Food Safety Supervisor notified)' : 'Action / comments';
+  };
+
+  window.receiptSubmit = function () {
+    receiptRefresh();
+    const dec = radio('decision');
+    if (!dec) { alert('Choose Accept, Hold or Reject.'); return false; }
+    if (dec === 'accept' && failures().length) { alert('Checks not all passed — choose Hold or Reject and record the action.'); return false; }
+    return true;
+  };
+
+  form.addEventListener('change', receiptRefresh);
+  form.addEventListener('input', receiptRefresh);
+
+  window.openReceipt = function (row) {
+    if (!modal) modal = new bootstrap.Modal(document.getElementById('receiptModal'));
+    if (row) {
+      form.action = '/pate/receiving/' + row.id + '/edit';
+      form.setAttribute('data-no-autosave', '');
+      document.getElementById('receiptTitle').innerHTML = '<i class="fas fa-pen me-1"></i>Edit batch ' + (row.batch_id || '');
+      ['batch_id','sending_store','quantity','received_on','received_time','use_by_date','temp_c','temp_method','receiver']
+        .forEach(k => { if (form.elements[k]) form.elements[k].value = (row[k] === null || row[k] === undefined) ? '' : row[k]; });
+      form.elements['action_text'].value = row.action || '';
+      form.querySelector('input[name="condition"][value="' + (row.condition || 'frozen') + '"]').checked = true;
+      const decEl = form.querySelector('input[name="decision"][value="' + (row.decision || '') + '"]');
+      if (decEl) decEl.checked = true;
+      ['frozen_solid'].concat(PKG.map(p => p[0])).forEach(k => { form.elements[k].checked = !!row[k]; });
+    } else if (form.getAttribute('action').indexOf('/edit') !== -1) {
+      location.reload(); return;   // leave edit mode cleanly (restores the add form + its draft)
+    }
+    receiptRefresh();
+    modal.show();
+  };
+  document.addEventListener('DOMContentLoaded', receiptRefresh);
+})();
+</script>
+{% endblock %}

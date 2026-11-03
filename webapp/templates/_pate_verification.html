@@ -1,0 +1,29 @@
+{# Weekly manager verification line (bottom of both paper forms). #}
+<div class="card border-0 shadow-sm mt-3" style="border-left:4px solid #6D4C41 !important">
+  <div class="card-body py-2 px-3 d-flex flex-wrap align-items-center gap-2">
+    <span class="fw-semibold" style="color:#6D4C41"><i class="fas fa-user-check me-1"></i>Verification</span>
+    {% if verification %}
+      <span>Manager: <strong>{{ verification.manager }}</strong></span>
+      <span class="text-muted">· Date: <strong>{{ verification.verified_on }}</strong></span>
+      {% if is_admin %}
+      <form method="POST" action="/pate/verify/clear" class="ms-auto" data-no-autosave
+            onsubmit="return confirm('Remove the verification for this week?')">
+        <input type="hidden" name="form" value="{{ tab }}">
+        <input type="hidden" name="week_start" value="{{ week_start }}">
+        <button class="btn btn-sm btn-link text-danger text-decoration-none p-0">Undo</button>
+      </form>
+      {% endif %}
+    {% elif is_admin %}
+      <form method="POST" action="/pate/verify" class="d-flex flex-wrap gap-2 align-items-center ms-md-2" data-no-autosave>
+        <input type="hidden" name="form" value="{{ tab }}">
+        <input type="hidden" name="week_start" value="{{ week_start }}">
+        <input type="text" name="manager" list="staffList" class="form-control form-control-sm" style="width:200px"
+               placeholder="Manager name" required>
+        <button class="btn btn-sm btn-outline-success"><i class="fas fa-signature me-1"></i>Verify this week</button>
+      </form>
+    {% else %}
+      <span class="text-muted small">Not verified yet — a manager signs off the week.</span>
+    {% endif %}
+    <span class="small text-muted w-100">Record checks at the time of the check. Do not backfill. Keep records for at least 3 months.</span>
+  </div>
+</div>
