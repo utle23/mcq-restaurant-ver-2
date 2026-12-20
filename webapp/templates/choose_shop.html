@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MCQ Restaurant — Choose a shop</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+<link href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" rel="stylesheet">
+<link href="/static/style.css" rel="stylesheet">
+</head>
+<body class="login-body">
+<div class="login-wrapper">
+  <div class="login-card">
+    <div class="login-header">
+      <img src="/static/logo.png" alt="MCQ Logo" class="login-logo" onerror="this.src='/static/logo.svg'">
+      <h2 class="login-title">MCQ RESTAURANT</h2>
+      <p class="login-subtitle">Which shop are you working in?</p>
+    </div>
+    <form method="POST" action="/choose-shop" class="d-grid gap-2">
+      <input type="hidden" name="next" value="{{ next_page }}">
+      {% for shop in shops %}
+      <button name="shop" value="{{ shop.code }}" class="btn btn-success btn-lg fw-bold">
+        <i class="fas fa-store me-2"></i>{{ shop.name }}
+      </button>
+      {% endfor %}
+    </form>
+    <p class="text-center mt-4 mb-0"><a href="/logout" class="small text-muted">Sign out</a></p>
+  </div>
+</div>
+</body>
+</html>

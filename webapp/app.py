@@ -16,8 +16,17 @@ from datetime import datetime, date, timedelta, timezone
 from io import BytesIO
 from werkzeug.utils import secure_filename
 
+import access
+import photo_store
+from server_settings import DB_PATH, FONTS, MASTER_SIGN_IN, ON_RENDER, UPLOAD_FOLDER, session_key
+
 app = Flask(__name__)
-app.secret_key = 'mcq-mirrabooka-2024-secure-key'
+app.secret_key = session_key()
+app.config.update(SESSION_COOKIE_SAMESITE='Lax',
+                  SESSION_COOKIE_SECURE=ON_RENDER)      # https only
+if ON_RENDER:       # it sits behind Render's https proxy
+    from werkzeug.middleware.proxy_fix import ProxyFix
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=1, x_proto=1)
 
 # ── Session security ─────────────────────────────────────────────────────────
 # Defence against shared-device drift: 60-minute idle timeout AND a hard
@@ -46,7 +55,10 @@ from branch_seed import (seed_subiaco_branch, seed_morley_branch,
                          seed_cool_room_equipment, seed_morley_packaging,
                          seed_morley_staff, seed_morley_checklists_v2,
                          seed_store_profiles, seed_morley_temp_foods)
+from data_import import data_import_bp
 import email_service
+app.register_blueprint(access.access_bp)
+app.register_blueprint(data_import_bp)
 app.register_blueprint(prep_bp)
 app.register_blueprint(pastry_bp)
 app.register_blueprint(inventory_bp)
@@ -63,8 +75,6 @@ app.register_blueprint(food_pricing_bp)
 app.register_blueprint(defrost_bp)
 app.register_blueprint(delivery_bp)
 app.register_blueprint(pate_bp)
-DB_PATH      = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'mcq_restaurant.db')
-UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
 os.makedirs(UPLOAD_FOLDER, exist_ok=True)
 ALLOWED_EXT = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'}
 PHOTOS_REQUIRED = 4
@@ -2066,12 +2076,12 @@ def register_pdf_fonts():
         '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
         '/System/Library/Fonts/Supplemental/Arial.ttf',
         '/Library/Fonts/Arial Unicode.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        os.path.join(FONTS, 'DejaVuSans.ttf'),
         '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
     ]
     bold_candidates = [
         '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        os.path.join(FONTS, 'DejaVuSans-Bold.ttf'),
         '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
     ]
 
@@ -2216,6 +2226,8 @@ def inject_globals():
         all_stores=(get_stores() if session.get('role') == 'super_admin' else []),
         selected_store=(request.args.get('store', 'all') if session.get('role') == 'super_admin' else None),
         view_store=(session.get('view_store', 'all') if session.get('role') == 'super_admin' else None),
+        master_sign_in=MASTER_SIGN_IN,
+        can_switch_shop=MASTER_SIGN_IN and len(session.get('access') or {}) > 1,
         issue_categories=ISSUE_CATEGORIES,
         temp_kind_rules=TEMP_KIND_RULES,
         temp_is_unsafe=temp_is_unsafe,
@@ -2227,7 +2239,7 @@ def inject_globals():
 # static assets (otherwise a background image kept loading would keep the
 # session alive forever), the login page itself, and the cron endpoint
 # which carries its own token-based auth.
-_TIMEOUT_EXEMPT_PREFIXES = ('/static/', '/login', '/logout', '/cron/')
+_TIMEOUT_EXEMPT_PREFIXES = ('/static/', '/login', '/logout', '/cron/', '/sso')
 
 
 @app.before_request
@@ -2247,8 +2259,7 @@ def _enforce_session_timeout():
     if login_iso:
         try:
             if now - datetime.fromisoformat(login_iso) > SESSION_ABSOLUTE_TIMEOUT:
-                session.clear()
-                return redirect(url_for('login_page', timeout='session'))
+                return access.end_session(timeout='session')
         except ValueError:
             pass
 
@@ -2257,8 +2268,7 @@ def _enforce_session_timeout():
     if last_iso:
         try:
             if now - datetime.fromisoformat(last_iso) > SESSION_IDLE_TIMEOUT:
-                session.clear()
-                return redirect(url_for('login_page', timeout='idle'))
+                return access.end_session(timeout='idle')
         except ValueError:
             pass
 
@@ -2267,6 +2277,10 @@ def _enforce_session_timeout():
     session['last_activity'] = now.isoformat(timespec='seconds')
     session.permanent = True
     return None
+
+
+app.before_request(access.guard)
+app.after_request(photo_store.after_request)
 
 
 @app.route('/ping')
@@ -2280,6 +2294,8 @@ def keepalive_ping():
 
 @app.route('/login', methods=['GET', 'POST'])
 def login_page():
+    if MASTER_SIGN_IN:
+        return access.login_page()
     error = None
     stores = get_stores()   # active stores (dynamic — supports any number of branches)
     if request.method == 'POST':
@@ -2356,7 +2372,7 @@ def login_page():
 @app.route('/logout')
 def logout():
     session.clear()
-    return redirect(url_for('login_page'))
+    return redirect(access.signed_out_url() if MASTER_SIGN_IN else url_for('login_page'))
 
 
 @app.route('/super/set-store')
@@ -2857,8 +2873,7 @@ def checklist_save(chk_type):
                 'SELECT filename FROM checklist_photos WHERE session_id=? AND task_order IS NULL',
                 (sid,)).fetchall()
             for ph in old:
-                try: os.remove(os.path.join(UPLOAD_FOLDER, ph['filename']))
-                except: pass
+                photo_store.remove(ph['filename'])
             conn.execute('DELETE FROM checklist_photos WHERE session_id=? AND task_order IS NULL', (sid,))
             for i, f in new_photos:
                 _store_photo(f, i)
@@ -2874,8 +2889,7 @@ def checklist_save(chk_type):
                 'SELECT filename FROM checklist_photos WHERE session_id=? AND task_order=?',
                 (sid, i)).fetchall()
             for ph in old:
-                try: os.remove(os.path.join(UPLOAD_FOLDER, ph['filename']))
-                except: pass
+                photo_store.remove(ph['filename'])
             conn.execute('DELETE FROM checklist_photos WHERE session_id=? AND task_order=?', (sid, i))
             _store_photo(f, 100 + i, task_order=i)
             task_photo_count += 1
@@ -3939,7 +3953,7 @@ def export_checklist_excel(session_id):
 
             row = 4
             for p in photos:
-                src = os.path.join(UPLOAD_FOLDER, p['filename'])
+                src = photo_store.path(p['filename'])
                 if not os.path.exists(src):
                     ph.cell(row, 1).value = f"Photo {p['photo_number']+1}: (file missing)"
                     ph.cell(row, 1).font = Font(italic=True, color='C62828')
@@ -4117,7 +4131,7 @@ def export_checklist_pdf(session_id):
         # 2 photos per row, 80mm wide each
         photo_cells = []
         for p in photos:
-            path = os.path.join(UPLOAD_FOLDER, p['filename'])
+            path = photo_store.path(p['filename'])
             if not os.path.exists(path):
                 photo_cells.append(Paragraph(
                     f"<i>(missing: {escape(p['filename'])})</i>", styles['small']))
@@ -4920,6 +4934,7 @@ def certificate_file(cert_id):
                            [cert_id] + gp).fetchone()
     if not row:
         abort(404)
+    photo_store.path(row['filename'])
     return send_from_directory(UPLOAD_FOLDER, os.path.basename(row['filename']))
 
 @app.route('/admin/certificate/<int:cert_id>/delete', methods=['POST'])
@@ -4930,10 +4945,7 @@ def certificate_delete(cert_id):
         row = conn.execute(f'SELECT filename FROM staff_certificates WHERE id=? AND {guard}',
                            [cert_id] + gp).fetchone()
         if row:
-            try:
-                os.remove(os.path.join(UPLOAD_FOLDER, row['filename']))
-            except OSError:
-                pass
+            photo_store.remove(row['filename'])
             conn.execute(f'DELETE FROM staff_certificates WHERE id=? AND {guard}', [cert_id] + gp)
     flash('Certificate deleted.', 'warning')
     return redirect(url_for('certificates'))
@@ -4948,6 +4960,7 @@ def serve_photo(filename):
     # of images on every view — a big load cut for the shared worker pool. The
     # response is marked `private` because the route is behind admin auth.
     safe = os.path.basename(filename)
+    photo_store.path(safe)      # back from ImageKit, if it was cleared here
     resp = send_from_directory(UPLOAD_FOLDER, safe, max_age=604800)  # 7 days
     resp.headers['Cache-Control'] = 'private, max-age=604800, immutable'
     return resp
@@ -5727,10 +5740,7 @@ def _delete_checklist_session(conn, session_id):
     photos = conn.execute(
         'SELECT filename FROM checklist_photos WHERE session_id=?', (session_id,)).fetchall()
     for p in photos:
-        try:
-            os.remove(os.path.join(UPLOAD_FOLDER, p['filename']))
-        except OSError:
-            pass
+        photo_store.remove(p['filename'])
     conn.execute('DELETE FROM checklist_photos WHERE session_id=?', (session_id,))
     conn.execute('DELETE FROM checklist_tasks  WHERE session_id=?', (session_id,))
     conn.execute('DELETE FROM checklist_sessions WHERE id=?', (session_id,))
@@ -5752,10 +5762,7 @@ def _delete_issue_report(conn, report_id):
     if not row:
         return
     if row['photo']:
-        try:
-            os.remove(os.path.join(UPLOAD_FOLDER, row['photo']))
-        except OSError:
-            pass
+        photo_store.remove(row['photo'])
     conn.execute('DELETE FROM issue_reports WHERE id=?', (report_id,))
 
 
@@ -5867,14 +5874,7 @@ def _oldest_record(conn, table, date_column):
 def admin_data_management():
     # SQLite db file size + table row counts
     db_size_mb = round(os.path.getsize(DB_PATH) / 1024 / 1024, 2) if os.path.exists(DB_PATH) else 0
-    try:
-        uploads = os.listdir(UPLOAD_FOLDER)
-        upload_count = len(uploads)
-        upload_size_mb = round(sum(
-            os.path.getsize(os.path.join(UPLOAD_FOLDER, f)) for f in uploads
-        ) / 1024 / 1024, 2)
-    except OSError:
-        upload_count, upload_size_mb = 0, 0
+    photos = photo_store.usage()
 
     with get_db() as conn:
         stats = []
@@ -5887,7 +5887,8 @@ def admin_data_management():
             })
     return render_template('data_management.html',
         stats=stats, db_size_mb=db_size_mb,
-        upload_count=upload_count, upload_size_mb=upload_size_mb)
+        upload_count=photos['count'], upload_size_mb=round(photos['bytes'] / 1024 / 1024, 2),
+        photos_waiting=photos['waiting'])
 
 
 @app.route('/admin/data-management/purge', methods=['POST'])
@@ -6177,41 +6178,49 @@ def _safe_init(fn, *args, **kwargs):
               f'{type(e).__name__}: {e}')
         traceback.print_exc()
 
-_safe_init(init_db)
-_safe_init(init_prep_tables, DB_PATH, STAFF)
-_safe_init(init_pastry_tables, DB_PATH)
-_safe_init(init_inventory_tables, DB_PATH)
-_safe_init(init_job_tables, DB_PATH)
-_safe_init(init_rules_tables, DB_PATH)
-_safe_init(init_training_tables, DB_PATH, CHECKLISTS)
-_safe_init(email_service.init_email_tables, DB_PATH)
-_safe_init(init_whatsapp, DB_PATH, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static'),
-           UPLOAD_FOLDER, CHECKLISTS, TEMPERATURES)
-_safe_init(init_packaging, DB_PATH)
-_safe_init(init_order_tables, DB_PATH)
-_safe_init(init_equipment_tables, DB_PATH)
-_safe_init(init_structure_tables, DB_PATH, UPLOAD_FOLDER)
-_safe_init(init_webauthn, DB_PATH)
-_safe_init(init_food_pricing_tables, DB_PATH)
-_safe_init(init_food_safety_tables, DB_PATH)
-_safe_init(init_pate_tables, DB_PATH)
+def prepare_database():
+    """Create what is missing and bring older data up to date. Safe to run again: it runs
+    at every start, and after the old site's data was brought in."""
+    _safe_init(init_db)
+    _safe_init(init_prep_tables, DB_PATH, STAFF)
+    _safe_init(init_pastry_tables, DB_PATH)
+    _safe_init(init_inventory_tables, DB_PATH)
+    _safe_init(init_job_tables, DB_PATH)
+    _safe_init(init_rules_tables, DB_PATH)
+    _safe_init(init_training_tables, DB_PATH, CHECKLISTS)
+    _safe_init(email_service.init_email_tables, DB_PATH)
+    _safe_init(init_whatsapp, DB_PATH, os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static'),
+               UPLOAD_FOLDER, CHECKLISTS, TEMPERATURES)
+    _safe_init(init_packaging, DB_PATH)
+    _safe_init(init_order_tables, DB_PATH)
+    _safe_init(init_equipment_tables, DB_PATH)
+    _safe_init(init_structure_tables, DB_PATH, UPLOAD_FOLDER)
+    _safe_init(init_webauthn, DB_PATH)
+    _safe_init(init_food_pricing_tables, DB_PATH)
+    _safe_init(init_food_safety_tables, DB_PATH)
+    _safe_init(init_pate_tables, DB_PATH)
 
-# Multi-store schema runs LAST: every operational table (orders, packaging,
-# equipment, prep, pastry, ...) is created by the blueprint inits above, so they
-# must all exist before we add store_id / widen UNIQUE constraints.
-_safe_init(migrate_multistore, DB_PATH)
-_safe_init(ensure_save_upsert_constraints, DB_PATH)
-_safe_init(seed_subiaco_branch, DB_PATH,
-           os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'branch.xlsx'))
-_safe_init(seed_morley_branch, DB_PATH)
-_safe_init(seed_noodle_bar_checklists, DB_PATH)
-_safe_init(seed_subiaco_merged_checklists, DB_PATH, CHECKLISTS)
-_safe_init(seed_cool_room_equipment, DB_PATH)
-_safe_init(seed_morley_packaging, DB_PATH)
-_safe_init(seed_morley_staff, DB_PATH)
-_safe_init(seed_morley_checklists_v2, DB_PATH, CHECKLISTS)
-_safe_init(seed_store_profiles, DB_PATH)
-_safe_init(seed_morley_temp_foods, DB_PATH)
+    # Multi-store schema runs LAST: every operational table (orders, packaging,
+    # equipment, prep, pastry, ...) is created by the blueprint inits above, so they
+    # must all exist before we add store_id / widen UNIQUE constraints.
+    _safe_init(migrate_multistore, DB_PATH)
+    _safe_init(ensure_save_upsert_constraints, DB_PATH)
+    _safe_init(seed_subiaco_branch, DB_PATH,
+               os.path.join(os.path.dirname(os.path.abspath(__file__)), 'templates', 'branch.xlsx'))
+    _safe_init(seed_morley_branch, DB_PATH)
+    _safe_init(seed_noodle_bar_checklists, DB_PATH)
+    _safe_init(seed_subiaco_merged_checklists, DB_PATH, CHECKLISTS)
+    _safe_init(seed_cool_room_equipment, DB_PATH)
+    _safe_init(seed_morley_packaging, DB_PATH)
+    _safe_init(seed_morley_staff, DB_PATH)
+    _safe_init(seed_morley_checklists_v2, DB_PATH, CHECKLISTS)
+    _safe_init(seed_store_profiles, DB_PATH)
+    _safe_init(seed_morley_temp_foods, DB_PATH)
+
+
+_safe_init(access.init_access)
+_safe_init(photo_store.init_photos)
+prepare_database()
 
 if __name__ == '__main__':
     print('\n' + '='*50)

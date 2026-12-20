@@ -13,6 +13,8 @@ from io import BytesIO
 from flask import Blueprint, render_template, request, send_file, redirect, url_for, session
 from functools import wraps
 
+import photo_store
+from server_settings import FONTS
 from store_scope import current_store_id
 
 whatsapp_bp = Blueprint('whatsapp', __name__, url_prefix='/whatsapp')
@@ -498,7 +500,7 @@ def _font(size: int, bold: bool = False):
     from PIL import ImageFont
     candidates = [
         '/System/Library/Fonts/Supplemental/Arial Bold.ttf' if bold else '/System/Library/Fonts/Supplemental/Arial.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' if bold else '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        os.path.join(FONTS, 'DejaVuSans-Bold.ttf' if bold else 'DejaVuSans.ttf'),
         '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf' if bold else '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
         '/Library/Fonts/Arial.ttf',
     ]
@@ -741,7 +743,7 @@ def build_daily_png(date_str: str, period: str | None = None) -> bytes:
                 px = PAD + 28
                 py = y + card_h - h_chk_photos + 6
                 for p in c['photos'][:4]:
-                    src = os.path.join(UPLOAD_DIR, p['filename'])
+                    src = photo_store.path(p['filename'])
                     if not os.path.exists(src):
                         _rounded(draw, (px, py, px + THUMB, py + THUMB),
                                  radius=10, fill=(245, 245, 245))
@@ -1005,7 +1007,7 @@ def build_checklist_png(session_id: int) -> bytes:
         return photo
 
     def photo_box_height(p: dict) -> int:
-        src = os.path.join(UPLOAD_DIR, p['filename'])
+        src = photo_store.path(p['filename'])
         if not os.path.exists(src):
             return fallback_photo_h
         try:
@@ -1183,7 +1185,7 @@ def build_checklist_png(session_id: int) -> bytes:
             ppy = py + item['y']
             tile_w = item['w']
             photo_h = item['h']
-            src = os.path.join(UPLOAD_DIR, p['filename'])
+            src = photo_store.path(p['filename'])
             label = f"Photo {int(p.get('photo_number') or 0) + 1}"
             _rounded(draw, (px, ppy, px + 128, ppy + 34),
                      radius=16, fill=(0, 0, 0))
@@ -1960,7 +1962,7 @@ def build_daily_pdf(date_str: str, period: str | None = None, store_id=None) -> 
                 cap = Paragraph(
                     f'<b>{p["task_order"] + 1}.</b> {_esc(p.get("task_name") or "")}',
                     S['photo_cap'])
-                src = os.path.join(UPLOAD_DIR, p['filename'])
+                src = photo_store.path(p['filename'])
                 if not os.path.exists(src):
                     tcells.append([Paragraph('(photo missing)', S['small']), cap])
                     continue
@@ -2014,7 +2016,7 @@ def build_daily_pdf(date_str: str, period: str | None = None, store_id=None) -> 
             max_h = 100 * mm
             cells = []
             for p in full['photos']:
-                src = os.path.join(UPLOAD_DIR, p['filename'])
+                src = photo_store.path(p['filename'])
                 cap = Paragraph(f'Photo {p["photo_number"] + 1}', S['photo_cap'])
                 if not os.path.exists(src):
                     cells.append([Paragraph('(photo missing)', S['small']), cap])

@@ -13,6 +13,11 @@ Design:
 - rp_id / origin are derived from the live request, so it works on both
   http://localhost:5050 and the https PythonAnywhere domain without config.
 
+Where people sign in through the MCQ Master App (see access.py), a passkey belongs to the
+person who made it, not just to a shop and role. It gives the access that person has
+today, and stops working when their access changes or after a week without a Master App
+sign-in.
+
 Requires the `webauthn` package (see requirements.txt). The browser side uses
 @simplewebauthn/browser from a CDN to handle the ArrayBuffer<->base64url plumbing.
 """
@@ -26,6 +31,8 @@ from functools import wraps
 from flask import (Blueprint, Response, jsonify, redirect, render_template,
                    request, session, url_for)
 
+import access
+from server_settings import MASTER_SIGN_IN
 from store_scope import current_store_id, store_filter_clause, store_guard_clause
 
 # Import the WebAuthn library defensively: if it isn't installed yet (e.g. the
@@ -80,6 +87,9 @@ def init_webauthn(db_path: str) -> None:
         # text, so add store_id and backfill it from the branch name once.
         cols = [r['name'] for r in conn.execute(
             "PRAGMA table_info(webauthn_credentials)").fetchall()]
+        if 'person' not in cols:        # the `sub` of the Master App ticket
+            conn.execute("ALTER TABLE webauthn_credentials "
+                         "ADD COLUMN person TEXT NOT NULL DEFAULT ''")
         if 'store_id' not in cols:
             conn.execute("ALTER TABLE webauthn_credentials "
                          "ADD COLUMN store_id INTEGER NOT NULL DEFAULT 1")
@@ -212,11 +222,11 @@ def register_verify():
     try:
         with _conn() as conn:
             conn.execute('''INSERT INTO webauthn_credentials
-                (credential_id, public_key, sign_count, user_handle, role, branch, store_id, label)
-                VALUES (?,?,?,?,?,?,?,?)''',
+                (credential_id, public_key, sign_count, user_handle, role, branch, store_id, label, person)
+                VALUES (?,?,?,?,?,?,?,?,?)''',
                 (cred_id, pub_key, verification.sign_count, handle or '',
                  session.get('role', 'user'), session.get('branch', ''),
-                 current_store_id(), label))
+                 current_store_id(), label, session.get('user_id', '')))
     except sqlite3.IntegrityError:
         return jsonify({'ok': False, 'error': 'This device already has a passkey.'}), 400
     return jsonify({'ok': True, 'label': label})
@@ -264,7 +274,8 @@ def login_verify():
         row = conn.execute(
             'SELECT * FROM webauthn_credentials WHERE credential_id=?', (cred_id,)).fetchone()
     if not row:
-        return jsonify({'ok': False, 'error': 'This passkey is not registered. Use your password.'}), 400
+        return jsonify({'ok': False, 'error': 'This passkey is not registered. Use your password.' if not MASTER_SIGN_IN
+                        else 'This device is not registered. Please sign in through the MCQ Master App.'}), 400
 
     try:
         verification = verify_authentication_response(
@@ -295,6 +306,14 @@ def login_verify():
     else:
         display = row['branch']
         store_code = ''
+
+    if MASTER_SIGN_IN:
+        person = access.known_person(row['person'])
+        if person is None:
+            return jsonify({'ok': False, 'error': 'Please sign in through the MCQ Master App '
+                                                  'this time. After that Face ID works again.'}), 403
+        access.start_session(person, store_code)
+        return jsonify({'ok': True, 'redirect': access.landing_url()})
 
     session.clear()
     session.update({

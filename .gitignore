@@ -13,3 +13,6 @@ __pycache__/
 !webapp/static/*.svg
 .DS_Store
 webapp/uploads/
+webapp/session_key
+webapp/photos.lock
+webapp/backups/

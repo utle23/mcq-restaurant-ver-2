@@ -95,9 +95,11 @@
       <div class="col-md-2"><label class="form-label small fw-semibold">Code (login key)</label><input name="code" class="form-control form-control-sm" placeholder="joondalup"></div>
       <div class="col-md-4"><label class="form-label small fw-semibold">Address</label><input name="address" class="form-control form-control-sm"></div>
       <div class="col-md-3"><label class="form-label small fw-semibold">Phone</label><input name="phone" class="form-control form-control-sm"></div>
+      {% if not master_sign_in %}
       <div class="col-md-3"><label class="form-label small fw-semibold">Staff password</label><input name="user_password" class="form-control form-control-sm" placeholder="default 7777"></div>
       <div class="col-md-3"><label class="form-label small fw-semibold">Admin password</label><input name="admin_password" class="form-control form-control-sm" placeholder="default 77771"></div>
       <div class="col-md-3"><label class="form-label small fw-semibold">Kitchen password</label><input name="kitchen_password" class="form-control form-control-sm" placeholder="default 8888"></div>
+      {% endif %}
       <div class="col-md-3"><button class="btn btn-sm btn-success w-100"><i class="fas fa-save me-1"></i>Create Branch</button></div>
     </form>
   </div>
@@ -117,9 +119,11 @@
           <div class="col-md-6"><label class="form-label small fw-semibold">Name</label><input name="name" class="form-control form-control-sm" value="{{ s.name }}"></div>
           <div class="col-md-6"><label class="form-label small fw-semibold">Phone</label><input name="phone" class="form-control form-control-sm" value="{{ s.phone or '' }}"></div>
           <div class="col-12"><label class="form-label small fw-semibold">Address</label><input name="address" class="form-control form-control-sm" value="{{ s.address or '' }}"></div>
+          {% if not master_sign_in %}
           <div class="col-md-4"><label class="form-label small fw-semibold">Staff pw</label><input name="user_password" class="form-control form-control-sm" value="{{ s.user_password or '' }}"></div>
           <div class="col-md-4"><label class="form-label small fw-semibold">Admin pw</label><input name="admin_password" class="form-control form-control-sm" value="{{ s.admin_password or '' }}"></div>
           <div class="col-md-4"><label class="form-label small fw-semibold">Kitchen pw</label><input name="kitchen_password" class="form-control form-control-sm" value="{{ s.kitchen_password or '' }}"></div>
+          {% endif %}
           <div class="col-md-6 form-check ms-2 mt-3"><input type="checkbox" name="active" class="form-check-input" id="act{{ s.id }}" {% if s.active %}checked{% endif %}><label class="form-check-label small" for="act{{ s.id }}">Active (shown on login)</label></div>
           <div class="col-md-6 text-end"><button class="btn btn-sm btn-primary"><i class="fas fa-save me-1"></i>Save</button></div>
         </form>

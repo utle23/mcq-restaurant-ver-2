@@ -20,6 +20,8 @@ import sqlite3
 from datetime import datetime, date
 from functools import wraps
 
+import photo_store
+from server_settings import UPLOAD_FOLDER
 from store_scope import current_store_id, store_guard_clause, perth_today, perth_now
 
 try:
@@ -31,7 +33,6 @@ defrost_bp  = Blueprint('defrost',  __name__, url_prefix='/defrost')
 delivery_bp = Blueprint('delivery', __name__, url_prefix='/delivery')
 DB_PATH = None
 
-UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
 ALLOWED_IMG_EXT = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'}
 
 # Defrosting must happen in the fridge — safe core-temperature window.
@@ -164,12 +165,7 @@ def _save_delivery_photo(file_storage):
 
 
 def _delete_photo_file(filename):
-    if not filename:
-        return
-    try:
-        os.remove(os.path.join(UPLOAD_FOLDER, os.path.basename(filename)))
-    except Exception:
-        pass
+    photo_store.remove(filename)
 
 
 def init_food_safety_tables(db_path):
@@ -649,4 +645,5 @@ def delivery_photo(filename):
             f'SELECT 1 FROM delivery_inspections WHERE photo=? AND {guard}', [safe] + gp).fetchone()
     if not row:
         abort(404)
+    photo_store.path(safe)      # back from ImageKit, if it was cleared here
     return send_from_directory(UPLOAD_FOLDER, safe, max_age=604800)

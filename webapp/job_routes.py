@@ -7,6 +7,8 @@ import os
 import re
 from html import escape
 
+from server_settings import FONTS
+
 try:
     import email_service
 except Exception:
@@ -417,12 +419,12 @@ def _register_pdf_fonts():
         '/System/Library/Fonts/Supplemental/Arial Unicode.ttf',
         '/System/Library/Fonts/Supplemental/Arial.ttf',
         '/Library/Fonts/Arial Unicode.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+        os.path.join(FONTS, 'DejaVuSans.ttf'),
         '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
     ]
     bold_candidates = [
         '/System/Library/Fonts/Supplemental/Arial Bold.ttf',
-        '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf',
+        os.path.join(FONTS, 'DejaVuSans-Bold.ttf'),
         '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf',
     ]
 

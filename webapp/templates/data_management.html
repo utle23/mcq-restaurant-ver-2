@@ -67,6 +67,7 @@
       <div class="label">Uploaded Photos</div>
       <div class="value" style="color:#2E7D32">{{ upload_count }}</div>
       <div class="small text-muted">{{ upload_size_mb }} MB</div>
+      {% if photos_waiting %}<div class="small text-muted">{{ photos_waiting }} on their way to ImageKit</div>{% endif %}
     </div>
   </div>
   <div class="col-12 col-md-6">

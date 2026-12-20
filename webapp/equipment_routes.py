@@ -23,6 +23,8 @@ import urllib.request
 from datetime import datetime, date, timedelta
 from functools import wraps
 
+import photo_store
+from server_settings import UPLOAD_FOLDER
 from store_scope import current_store_id, store_guard_clause
 
 
@@ -44,7 +46,6 @@ except Exception:
 equipment = Blueprint('equipment', __name__, url_prefix='/equipment')
 DB_PATH = None
 
-UPLOAD_FOLDER = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'uploads')
 ALLOWED_IMG_EXT = {'jpg', 'jpeg', 'png', 'gif', 'webp', 'heic', 'heif'}
 OPENAI_URL = 'https://api.openai.com/v1/chat/completions'
 OPENAI_MODEL = 'gpt-4o'
@@ -473,12 +474,7 @@ def _save_eq_photo(file_storage):
 
 
 def _delete_eq_photo(fname):
-    if not fname:
-        return
-    try:
-        os.remove(os.path.join(UPLOAD_FOLDER, os.path.basename(fname)))
-    except Exception:
-        pass
+    photo_store.remove(fname)
 
 
 def _openai_extract_temp(jpeg_bytes, api_key):
@@ -599,6 +595,7 @@ def equipment_photo(filename):
             [safe, safe] + gp).fetchone()
     if not row:
         abort(404)
+    photo_store.path(safe)      # back from ImageKit, if it was cleared here
     return send_from_directory(UPLOAD_FOLDER, safe, max_age=604800)
 
 

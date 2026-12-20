@@ -1,0 +1,47 @@
+{% extends "base.html" %}
+{% block title %}Bring in data{% endblock %}
+{% block topbar_title %}
+  <span class="fw-bold"><i class="fas fa-database me-2 text-success"></i>Bring in data from the old site</span>
+{% endblock %}
+
+{% block content %}
+<div class="card border-0 shadow-sm mb-3" style="max-width:680px">
+  <div class="card-body">
+    <h5 class="fw-bold">On this site now</h5>
+    <table class="table table-sm mb-0">
+      <thead><tr><th>Shop</th><th class="text-end">Checklists</th><th class="text-end">Newest</th></tr></thead>
+      <tbody>
+      {% for s in contents %}
+      <tr><td>{{ s.name }}</td><td class="text-end">{{ s.checklists }}</td><td class="text-end">{{ s.newest or '—' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</div>
+
+<div class="card border-0 shadow-sm" style="max-width:680px">
+  <div class="card-body">
+    <h5 class="fw-bold">Replace it with the old site's data</h5>
+    <p class="small text-muted">
+      Everything above is replaced, for all shops. A copy is kept on the server first.
+      Old photos are not in the file, so old records show that the photo is missing.
+      Face ID has to be set up again on each device.
+    </p>
+    <form method="POST" enctype="multipart/form-data"
+          onsubmit="this.querySelector('button').disabled=true">
+      <label class="form-label small fw-semibold" for="db-file">Database file</label>
+      <input type="file" name="database" id="db-file" class="form-control mb-3" accept=".db" required>
+      <div class="form-check mb-3">
+        <input type="checkbox" name="emails_off" id="emails-off" class="form-check-input" checked>
+        <label class="form-check-label small" for="emails-off">
+          This is a trial: keep notification emails switched off.
+          Switch them on later in Email Settings, for each shop.
+        </label>
+      </div>
+      <label class="form-label small fw-semibold" for="confirm">Type REPLACE to confirm</label>
+      <input name="confirm" id="confirm" class="form-control mb-3" autocomplete="off" required style="max-width:220px">
+      <button class="btn btn-danger"><i class="fas fa-upload me-1"></i>Replace the data</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

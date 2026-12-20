@@ -1,0 +1,37 @@
+# Render Blueprint: MCQ Restaurant (Mirrabooka, Morley, Subiaco)
+# In Render: New > Blueprint > choose this repo and branch.
+#
+# The data (one SQLite file) and the newest photos are on the disk; older photos are
+# only at ImageKit. A service with a disk stops for a moment at every deploy.
+services:
+  - type: web
+    name: mcq-restaurant
+    runtime: python
+    plan: 0.5c-512mb
+    region: singapore           # cannot be changed later
+    rootDir: webapp
+    buildCommand: pip install -r requirements.txt
+    # --preload: the database is prepared once, before the two workers start.
+    startCommand: gunicorn wsgi:application --preload --workers 2 --threads 8 --timeout 120 --bind 0.0.0.0:$PORT
+    healthCheckPath: /login
+    disk:
+      name: data
+      mountPath: /var/data
+      sizeGB: 1                 # can be made larger later, never smaller
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: MALLOC_ARENA_MAX             # keeps memory low with several threads
+        value: 2
+      - key: MCQ_RESTAURANT_DATA
+        value: /var/data
+      - key: MCQ_RESTAURANT_SECRET_KEY    # signs the session cookies
+        generateValue: true
+      - key: MCQ_RESTAURANT_SSO_SECRET    # the SAME value as on the supermarket service
+        sync: false
+      - key: MCQ_MASTER_URL
+        value: https://mcq-supermarket.onrender.com
+      - key: IMAGEKIT_URL_ENDPOINT        # the same values as on the supermarket service
+        sync: false
+      - key: IMAGEKIT_PRIVATE_KEY
+        sync: false

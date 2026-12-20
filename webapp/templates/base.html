@@ -315,6 +315,11 @@
           <a href="/admin/data-management" class="nav-link-item {% if current_ep in ('admin_data_management','admin_data_purge','admin_data_vacuum') %}active{% endif %}" style="border-left-color:#C0392B">
             <i class="fas fa-database fa-fw"></i><span>Data Management</span>
           </a>
+          {% if is_super_admin and master_sign_in %}
+          <a href="/super/import-data" class="nav-link-item {% if current_ep=='data_import.import_data' %}active{% endif %}" style="border-left-color:#C0392B">
+            <i class="fas fa-upload fa-fw"></i><span>Bring in old data</span>
+          </a>
+          {% endif %}
         </div>
       </div>
       {% endif %}
@@ -382,6 +387,9 @@
         </select>
         {% else %}
         <span class="topbar-badge"><i class="fas fa-store"></i> MCQ {{ branch or 'Mirrabooka' }}</span>
+        {% if can_switch_shop %}
+        <a href="/choose-shop" class="topbar-badge text-decoration-none"><i class="fas fa-repeat"></i> Change shop</a>
+        {% endif %}
         {% endif %}
         <span class="topbar-badge badge-date"><i class="fas fa-calendar-day"></i> {{ day_name }}, {{ today }}</span>
         {% if is_super_admin %}

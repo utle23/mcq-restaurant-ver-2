@@ -15,7 +15,11 @@
       Register a passkey on this phone / tablet / laptop and next time you can sign in
       with <strong>Face ID, Touch ID or fingerprint</strong> — no password needed.
       The device's biometric stays on the device; the server only stores a security key.
+      {% if master_sign_in %}
+      Once a week, and after your access was changed, sign in through the MCQ Master App again.
+      {% else %}
       Your password ({{ current_role }}) still works as a backup.
+      {% endif %}
     </p>
     <div class="alert alert-info py-2 small mb-3">
       <i class="fas fa-circle-info me-1"></i>

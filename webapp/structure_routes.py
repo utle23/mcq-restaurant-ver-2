@@ -15,6 +15,7 @@ from io import BytesIO
 
 from flask import (Blueprint, abort, flash, redirect, render_template, request,
                    send_file, send_from_directory, session, url_for)
+from server_settings import FONTS
 from store_scope import current_store_id as _session_store_id
 
 structure = Blueprint('structure', __name__, url_prefix='/structure')
@@ -347,10 +348,10 @@ def _font(size, bold=False, family='sans', italic=False):
             '/System/Library/Fonts/Supplemental/Times New Roman Italic.ttf' if italic else None,
             '/System/Library/Fonts/Supplemental/Times New Roman Bold.ttf' if bold else None,
             '/System/Library/Fonts/Supplemental/Times New Roman.ttf',
-            '/usr/share/fonts/truetype/dejavu/DejaVuSerif-BoldItalic.ttf' if bold and italic else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Italic.ttf' if italic else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf' if bold else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf',
+            os.path.join(FONTS, 'DejaVuSerif-BoldItalic.ttf') if bold and italic else None,
+            os.path.join(FONTS, 'DejaVuSerif-Italic.ttf') if italic else None,
+            os.path.join(FONTS, 'DejaVuSerif-Bold.ttf') if bold else None,
+            os.path.join(FONTS, 'DejaVuSerif.ttf'),
         ]
     else:
         candidates = [
@@ -358,10 +359,10 @@ def _font(size, bold=False, family='sans', italic=False):
             '/System/Library/Fonts/Supplemental/Arial Italic.ttf' if italic else None,
             '/System/Library/Fonts/Supplemental/Arial Bold.ttf' if bold else None,
             '/System/Library/Fonts/Supplemental/Arial.ttf',
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans-BoldOblique.ttf' if bold and italic else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Oblique.ttf' if italic else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf' if bold else None,
-            '/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf',
+            os.path.join(FONTS, 'DejaVuSans-BoldOblique.ttf') if bold and italic else None,
+            os.path.join(FONTS, 'DejaVuSans-Oblique.ttf') if italic else None,
+            os.path.join(FONTS, 'DejaVuSans-Bold.ttf') if bold else None,
+            os.path.join(FONTS, 'DejaVuSans.ttf'),
             '/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf' if bold else None,
             '/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf',
             '/Library/Fonts/Arial.ttf',
