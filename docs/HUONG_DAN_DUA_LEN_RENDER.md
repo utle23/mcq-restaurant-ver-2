@@ -30,7 +30,7 @@ Trang cũ trên PythonAnywhere vẫn chạy bình thường trong lúc thử.
    - `IMAGEKIT_URL_ENDPOINT` và `IMAGEKIT_PRIVATE_KEY`: chép từ dịch vụ `mcq-supermarket` → Environment
 5. Bấm **Apply**, chờ tới khi hiện **Live**.
 6. Chép địa chỉ của app, dạng `https://mcq-restaurant….onrender.com`. Mở thử:
-   phải thấy trang MCQ RESTAURANT có nút **Sign in with MCQ Master App**.
+   phải thấy trang MCQ RESTAURANT có nút **Sign in at MCQ Operation Management**.
 
 ## C. Nối với MCQ Master App
 
@@ -74,12 +74,12 @@ Nhân viên, checklist, nhiệt độ, packaging order, prep, giá món… đề
    Lần này **bỏ** dấu tick để email chạy lại.
 3. cron-job.org: thay địa chỉ báo cáo hằng ngày bằng địa chỉ mới trong trang Email Settings
    của từng quán và trang Daily Digest của Super.
-4. Mỗi người đăng ký lại Face ID một lần. Biểu tượng app cũ trên điện thoại: xoá, thêm lại từ địa chỉ mới.
+4. Biểu tượng app cũ trên điện thoại: xoá, dùng biểu tượng của trang chính. Face ID cũng dùng ở trang chính.
 5. Giữ trang cũ vài tuần. Nếu có sự cố, quay lại dùng trang cũ được ngay.
 
 ## Cần biết
 
-- Mật khẩu quán kiểu cũ không dùng được ở app mới; chỉ vào qua Master App.
+- Chỉ có một cửa vào: đăng nhập ở trang chính. Mật khẩu quán kiểu cũ và Face ID riêng của app nhà hàng đều tắt.
 - Mỗi lần đưa bản mới lên, app dừng một lúc ngắn. Nên làm ngoài giờ bận.
 - Render tự chép lưu ổ đĩa mỗi ngày và giữ 7 ngày. Ổ đĩa chỉ tăng được, không giảm được.
 - Nếu đổi khoá ImageKit, phải đổi ở mọi app đang dùng chung tài khoản.

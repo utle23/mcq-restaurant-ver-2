@@ -281,7 +281,6 @@ class AccessChanged(unittest.TestCase):
         self.assertEqual(access_changed('acct:changed').status_code, 200)
         self.assertEqual(client.get('/').location, '/login?problem=changed')
         self.assertEqual(other.get('/staff').status_code, 200)
-        self.assertIsNone(access.known_person('acct:changed'))
         # A ticket from before the change still carries the old access.
         answer = browser().post('/sso', data={'ticket': ticket(sub='acct:changed', iat=now - 5, exp=now + 55)})
         self.assertEqual(answer.location, '/login?problem=expired')
@@ -305,48 +304,22 @@ class AccessChanged(unittest.TestCase):
         self.assertEqual(client.get('/staff').status_code, 200)
 
 
-class FaceId(unittest.TestCase):
-    """The device's own part is replaced by a stand-in; what matters here is who gets in."""
-    def setUp(self):
-        import webauthn_routes
-        self.real = webauthn_routes.verify_authentication_response
-        webauthn_routes.verify_authentication_response = lambda **_: type('V', (), {'new_sign_count': 1})()
+class OneWayIn(unittest.TestCase):
+    def test_no_face_id_here(self):
+        """The main app has its own; a second one here would be a way around it."""
+        self.assertNotIn('Face ID', browser().get('/login').get_data(as_text=True))
+        for client in (browser(), signed_in(), a_super()):
+            for page, method, address in every_page():
+                if page.startswith('webauthn.'):
+                    self.assertIn(client.open(address, method=method).status_code, (302, 404), address)
+        self.assertEqual(signed_in().get('/webauthn/manage').status_code, 404)
+        self.assertNotIn('/webauthn/', signed_in().get('/').get_data(as_text=True))
 
-    def tearDown(self):
-        import webauthn_routes
-        webauthn_routes.verify_authentication_response = self.real
-
-    def sign_in_with(self, person, store_id=1, role='admin'):
-        cred = 'cred-' + secrets.token_hex(8)
-        with closing(restaurant.get_db()) as conn, conn:
-            conn.execute("""INSERT INTO webauthn_credentials
-                (credential_id, public_key, user_handle, role, branch, store_id, person)
-                VALUES (?, 'AA', '', ?, '', ?, ?)""", (cred, role, store_id, person))
-        client = browser()
-        client.post('/webauthn/login/options')
-        return client, client.post('/webauthn/login/verify', json={'id': cred})
-
-    def test_gives_the_access_of_today(self):
-        signed_in('acct:face', access={'mirrabooka': 'staff'})      # was an admin when it was made
-        client, answer = self.sign_in_with('acct:face')
-        self.assertTrue(answer.json['ok'])
-        self.assertEqual(client.get('/manager').status_code, 403)
-
-    def test_opens_the_shop_it_was_made_in(self):
-        signed_in('acct:face2', access={'mirrabooka': 'staff', 'morley': 'staff'})
-        client, _ = self.sign_in_with('acct:face2', store_id=2)
-        with client.session_transaction() as s:
-            self.assertEqual(s['store_code'], 'morley')
-        client, answer = self.sign_in_with('acct:face2', store_id=3)    # no longer theirs
-        self.assertEqual(answer.json['redirect'], '/choose-shop')
-
-    def test_refused(self):
-        signed_in('acct:gone')
-        access_changed('acct:gone', int(time.time()) + 1)
-        for person in ('', 'acct:never-came', 'acct:gone'):
-            client, answer = self.sign_in_with(person)
-            self.assertEqual(answer.status_code, 403, person)
-            self.assertEqual(client.get('/').status_code, 302)
+    def test_the_only_open_pages(self):
+        """Whoever adds one here should have to think about it."""
+        self.assertEqual(access.OPEN_PAGES - {'static', 'login_page', 'logout'},
+                         {'access.sign_in', 'access.sign_in_page', 'access.access_changed',     # signed by the main app
+                          'cron_daily_digest', 'cron_superadmin_digest'})                       # with their own key
 
 
 class ImageKit(BaseHTTPRequestHandler):
@@ -591,7 +564,6 @@ class OldData(unittest.TestCase):
             conn.execute("""INSERT INTO checklist_sessions (type, section, date, store_id)
                             VALUES ('banh_mi', 'opening', '2026-01-05', 3)""")
             conn.execute("UPDATE email_settings SET enabled=1, base_url='https://old.example'")
-            conn.execute("INSERT INTO webauthn_credentials (credential_id, public_key, user_handle) VALUES ('old','AA','')")
             change(conn)
         self.addCleanup(os.remove, path)
         return path
@@ -607,7 +579,6 @@ class OldData(unittest.TestCase):
         self.assertIn('2026-01-05', page)
         self.assertEqual(rows('SELECT date, store_id FROM checklist_sessions'), [{'date': '2026-01-05', 'store_id': 3}])
         self.assertEqual({(r['enabled'], r['base_url']) for r in rows('SELECT * FROM email_settings')}, {(0, 'http://localhost')})
-        self.assertEqual(rows('SELECT * FROM webauthn_credentials'), [])
         self.assertEqual([f for f in os.listdir(FOLDER.name) if f.startswith('import-')], [])
         self.upload(self.old_site())
         self.assertEqual({r['enabled'] for r in rows('SELECT * FROM email_settings')}, {1})
@@ -674,14 +645,15 @@ class OtherPlaces(unittest.TestCase):
 
     SIGN_IN = ("r = c.post('/login', data={'mode': 'admin', 'branch': s['code'], 'password': s['admin_password'] or app.ADMIN_PASSWORD})\n"
                "print(r.status_code, r.location, c.get('/manager').status_code, c.get('/logout').location,"
-               " c.post('/sso').status_code, c.get('/choose-shop').status_code, b'Master App' in c.get('/login').data)")
+               " c.post('/sso').status_code, c.get('/choose-shop').status_code, b'Operation Management' in c.get('/login').data,"
+               " b'Face ID' in c.get('/login').data)")
 
     def test_shop_passwords_work_there(self):
-        self.assertEqual(self.run_app(self.SIGN_IN), '302 / 200 /login 404 404 False')
+        self.assertEqual(self.run_app(self.SIGN_IN), '302 / 200 /login 404 404 False True')
 
     def test_on_render_they_are_off_even_if_the_secret_was_forgotten(self):
         self.assertEqual(self.run_app(self.SIGN_IN, RENDER='true', MCQ_MASTER_URL='https://master.example'),
-                         '200 None 302 https://master.example/#signout 303 302 True')
+                         '200 None 302 https://master.example/#signout 303 302 True False')
 
     def test_session_key(self):
         self.assertNotIn('secure-key', restaurant.app.secret_key)

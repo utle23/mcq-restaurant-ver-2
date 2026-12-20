@@ -344,6 +344,7 @@
         </div>
       </div>
 
+      {% if not master_sign_in %}
       <!-- ACCOUNT -->
       <div class="nav-group" data-group="account">
         <button type="button" class="nav-group-head" onclick="toggleNavGroup(this)">
@@ -355,6 +356,7 @@
           </a>
         </div>
       </div>
+      {% endif %}
 
       <div class="sidebar-footer sidebar-footer-row">
         <a href="#" id="pwa-install-btn" onclick="installPwa();return false;"

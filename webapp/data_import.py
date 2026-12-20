@@ -91,8 +91,6 @@ def _replace_database(path: str, emails_off: bool) -> None:
     prepare_database()
 
     with closing(sqlite3.connect(DB_PATH, timeout=30)) as live, live:
-        # Face IDs only work on the site where they were made.
-        live.execute('DELETE FROM webauthn_credentials')
         # Links in emails have to open this site.
         live.execute('UPDATE email_settings SET base_url=?', (request.url_root.rstrip('/'),))
         if emails_off:

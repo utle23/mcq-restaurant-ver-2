@@ -46,7 +46,6 @@ AUDIENCE = 'mcq-restaurant'
 MAX_TICKET_LIFE = 120          # seconds; the Master App issues 60-second tickets
 CLOCK_DRIFT = 30               # seconds the two servers' clocks may differ
 WEBHOOK_WINDOW = 300           # seconds an access-changed call stays valid
-FACE_ID_REFRESH = 7 * 86400    # Face ID needs a Master App sign-in at least weekly
 
 # Level in the ticket -> the role name this app has always used.
 ROLES = {'staff': 'user', 'kitchen': 'kitchen', 'admin': 'admin'}
@@ -64,7 +63,6 @@ _UNSAFE_NEXT = ('//', '/\\')
 OPEN_PAGES = {
     'static', 'login_page', 'logout', 'cron_daily_digest', 'cron_superadmin_digest',
     'access.sign_in', 'access.sign_in_page', 'access.access_changed',
-    'webauthn.login_options', 'webauthn.login_verify',
 }
 
 access_bp = Blueprint('access', __name__)
@@ -79,11 +77,11 @@ class TicketError(Exception):
 
 
 MESSAGES = {
-    'not_ready': 'Sign-in from the MCQ Master App is not set up on this server yet.',
-    'invalid': 'That sign-in link was not valid. Please open MCQ RESTAURANT from the MCQ Master App again.',
-    'expired': 'That sign-in link has expired. Please open MCQ RESTAURANT from the MCQ Master App again.',
+    'not_ready': 'Sign-in from MCQ Operation Management is not set up on this server yet.',
+    'invalid': 'That sign-in link was not valid. Please open MCQ RESTAURANT from MCQ Operation Management again.',
+    'expired': 'That sign-in link has expired. Please open MCQ RESTAURANT from MCQ Operation Management again.',
     'no_access': 'Your account has no restaurant access yet. Please ask a Super to add it.',
-    'changed': 'Your access was changed. Please open MCQ RESTAURANT from the MCQ Master App again.',
+    'changed': 'Your access was changed. Please open MCQ RESTAURANT from MCQ Operation Management again.',
 }
 
 
@@ -97,10 +95,6 @@ def init_access() -> None:
         )''')
         conn.execute('''CREATE TABLE IF NOT EXISTS people (
             sub               TEXT PRIMARY KEY,
-            name              TEXT NOT NULL DEFAULT '',
-            is_super          INTEGER NOT NULL DEFAULT 0,
-            access_json       TEXT NOT NULL DEFAULT '{}',
-            ticket_iat        INTEGER NOT NULL DEFAULT 0,
             access_changed_at INTEGER NOT NULL DEFAULT 0
         )''')
 
@@ -185,35 +179,13 @@ def read_ticket(ticket: str) -> dict:
             raise TicketError('expired')
         if not access:
             raise TicketError('no_access')
-        conn.execute('''INSERT INTO people (sub, name, is_super, access_json, ticket_iat)
-                        VALUES (?,?,?,?,?)
-                        ON CONFLICT(sub) DO UPDATE SET
-                            name=excluded.name, is_super=excluded.is_super,
-                            access_json=excluded.access_json, ticket_iat=excluded.ticket_iat''',
-                     (sub, person['name'], int(is_super), json.dumps(access), iat))
+        conn.execute('INSERT OR IGNORE INTO people (sub) VALUES (?)', (sub,))
     return person
-
-
-def known_person(sub: str) -> dict | None:
-    """Someone's last confirmed access, for Face ID. None when they have to come in
-    through the Master App again: access changed, or not confirmed for a week."""
-    with closing(_conn()) as conn:
-        row = conn.execute('SELECT * FROM people WHERE sub=?', (sub or '',)).fetchone()
-    if (row is None or row['ticket_iat'] <= row['access_changed_at']
-            or row['ticket_iat'] < time.time() - FACE_ID_REFRESH):
-        return None
-    access = {s: r for s, r in json.loads(row['access_json']).items()
-              if s in SHOPS and r in ROLES.values()}
-    if not access:
-        return None
-    return {'sub': sub, 'name': row['name'], 'is_super': bool(row['is_super']),
-            'access': access, 'iat': row['ticket_iat']}
 
 
 # ── Sessions ─────────────────────────────────────────────────────────────────
 
-def start_session(person: dict, store_code: str = '') -> None:
-    """Sign a person in. `store_code`: the shop to open, if they have several."""
+def start_session(person: dict) -> None:
     now = datetime.now()
     session.clear()
     session.update({
@@ -238,8 +210,6 @@ def start_session(person: dict, store_code: str = '') -> None:
         })
     elif len(person['access']) == 1:
         open_shop(next(iter(person['access'])))
-    elif store_code in person['access']:
-        open_shop(store_code)
     # Otherwise they choose a shop first. Until then no page treats them as signed in,
     # because a page without a shop would quietly show the first one.
 
@@ -317,7 +287,7 @@ def _safe_next(value: str) -> str:
 
 
 def login_page():
-    """The sign-in page on Render: one button, to the Master App."""
+    """The sign-in page on Render: one button, to the main app. There is no other way in."""
     notice = None
     why = {**session.get('ended', {}), **request.args}
     if why.get('timeout') == 'idle':
