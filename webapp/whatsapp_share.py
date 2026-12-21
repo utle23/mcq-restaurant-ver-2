@@ -49,7 +49,7 @@ SHARE_PERIODS = {
         'includes_food_temps': False,
     },
 }
-OPENING_TEMPERATURE_TYPES = {'chef', 'pastry', 'banh_mi'}
+OPENING_TEMPERATURE_TYPES = {'chef', 'pastry', 'banh_mi', 'noodle_bar'}
 
 
 def init_whatsapp(db_path: str, static_dir: str, upload_dir: str,
@@ -260,7 +260,7 @@ def _collect_today(date_str: str, period: str | None = None, store_id=None) -> d
                 'WHERE session_id=? ORDER BY id', (r['id'],)).fetchall()]
             out['checklists'].append(r)
 
-        # Food temperature (chef / banh_mi / pastry) — recorded once per day, so
+        # Food temperature (chef / banh_mi / pastry / noodle_bar) — recorded once per day, so
         # include it in BOTH the opening AND closing reports.
         placeholders = ','.join('?' for _ in OPENING_TEMPERATURE_TYPES)
         temp_rows = conn.execute(f'''
@@ -1749,8 +1749,12 @@ def build_daily_pdf(date_str: str, period: str | None = None, store_id=None) -> 
                            spaceAfter=5)))
         temp_by_type = {t['type']: t for t in data['temperatures']}
         food_cards = []
-        for ttype in ('chef', 'banh_mi', 'pastry'):
-            meta = TEMPERATURES_META.get(ttype, {})
+        # Only the records this shop keeps; four cards have to be narrower than three.
+        shop_id = store_id if store_id is not None else current_store_id()
+        kept = [(t, TEMPERATURES_META.get(t, {})) for t in ('chef', 'banh_mi', 'pastry', 'noodle_bar')]
+        kept = [(t, m) for t, m in kept if not m.get('stores') or shop_id in m['stores']]
+        card_w = min(54, USABLE_W / mm / len(kept) - 3)
+        for ttype, meta in kept:
             short = (meta.get('short') or ttype.replace('_', ' ').title()).upper()
             accent = meta.get('color') or '#888888'
             sess = temp_by_type.get(ttype)
@@ -1759,12 +1763,12 @@ def build_daily_pdf(date_str: str, period: str | None = None, store_id=None) -> 
                 sub = (f'<font color="#FF9A9A">{ooz} out of zone</font>' if ooz
                        else '<font color="#9AE6A0">All safe</font>')
                 food_cards.append(_stat_card(short, str(sess.get('reading_count') or 0),
-                                             '#FFFFFF', sub, accent_rule=accent))
+                                             '#FFFFFF', sub, accent_rule=accent, card_w=card_w))
             else:
                 food_cards.append(_stat_card(short, 'Missing', '#FFFFFF',
                                              '<font color="#9AA3B2">not recorded</font>',
                                              accent_rule=accent, value_size=19,
-                                             value_hex='#8A8FA3'))
+                                             value_hex='#8A8FA3', card_w=card_w))
         story.append(_stat_row(food_cards))
     else:
         # Closing reports carry no food temps — surface the equipment closing

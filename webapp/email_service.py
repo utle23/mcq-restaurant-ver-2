@@ -1525,9 +1525,11 @@ def collect_daily_digest(target_date: str, checklists_meta: dict | None = None,
         store_id = current_store_id()
     # Drop checklist types this store doesn't run (entries carry a 'stores'
     # tuple, e.g. Noodle Bar = Morley & Subiaco only) so the digest matrix and
-    # the expected-section count stay accurate per store.
+    # the expected-section count stay accurate per store. Same for temperatures.
     checklists_meta = {k: v for k, v in checklists_meta.items()
                       if not v.get('stores') or store_id in v['stores']}
+    temperatures_meta = {k: v for k, v in temperatures_meta.items()
+                         if not v.get('stores') or store_id in v['stores']}
 
     with _conn() as conn:
         # ── Checklists: per (type, section) ──

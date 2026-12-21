@@ -633,6 +633,143 @@ class OldData(unittest.TestCase):
         self.assertEqual(set(seen), {200})
 
 
+class NoodleBar(unittest.TestCase):
+    """A food temperature record that only Morley keeps."""
+    @classmethod
+    def setUpClass(cls):
+        cls.morley = signed_in('acct:noodle', access={'morley': 'admin'})
+        cls.others = {shop: signed_in('acct:noodle-' + shop, access={shop: 'admin'}) for shop in ('mirrabooka', 'subiaco')}
+        cls.day = '2026-10-05'
+
+    def save(self, client, temps, day=None):
+        data = {'date': day or self.day, 'recorded_by': 'Test'}
+        data.update({f'c1_temp_{i}': str(t) for i, t in enumerate(temps)})
+        return client.post('/temperature/noodle_bar/save', data=data)
+
+    def test_morley_fills_it_in(self):
+        self.assertIn('/temperature/noodle_bar', self.morley.get('/').get_data(as_text=True))
+        page = self.morley.get('/temperature/noodle_bar').get_data(as_text=True)
+        for food in restaurant.TEMPERATURES['noodle_bar']['foods']:
+            self.assertEqual(food['kind'], 'cold')
+            self.assertIn(food['name'].replace('&', '&amp;'), page)
+        self.assertNotIn('kind-hot"', page)
+        answer = self.save(self.morley, [3, 4, 5, 2, 9, 1])
+        self.assertEqual(answer.status_code, 302)
+        row, = rows("SELECT * FROM temp_sessions WHERE type='noodle_bar' AND date=?", self.day)
+        self.assertEqual(row['store_id'], 2)
+        view = self.morley.get(f"/temperature/view/{row['id']}").get_data(as_text=True)
+        self.assertIn('Noodle Bar Food Temperature Record', view)
+        self.assertIn('Noodle Bar', self.morley.get('/history').get_data(as_text=True))
+
+    def test_the_other_shops_do_not_have_it(self):
+        for shop, client in self.others.items():
+            self.assertNotIn('/temperature/noodle_bar', client.get('/').get_data(as_text=True), shop)
+            self.assertEqual(client.get('/temperature/noodle_bar').location, '/', shop)
+            self.assertEqual(self.save(client, [3], '2026-10-06').location, '/', shop)
+            for action, more in (('add', {'name': 'x'}), ('update', {'name': 'x', 'order': 0}), ('delete', {'order': 0})):
+                answer = client.post('/admin/temperature-food/' + action, data={'temp_type': 'noodle_bar', **more})
+                self.assertEqual(answer.status_code, 400, (shop, action))
+        self.assertEqual(rows("SELECT * FROM temp_sessions WHERE type='noodle_bar' AND store_id<>2"), [])
+        self.assertEqual(rows("SELECT * FROM temp_food_templates WHERE temp_type='noodle_bar' AND store_id<>2"), [])
+
+    def test_an_admin_can_change_the_list(self):
+        add = lambda **d: self.morley.post('/admin/temperature-food/' + d.pop('action'), data={'temp_type': 'noodle_bar', **d})
+        self.assertEqual(add(action='add', name='Pickles').status_code, 200)
+        mine = rows("SELECT food_name, food_kind FROM temp_food_templates WHERE temp_type='noodle_bar' ORDER BY food_order")
+        self.assertEqual([m['food_name'] for m in mine],
+                         [f['name'] for f in restaurant.TEMPERATURES['noodle_bar']['foods']] + ['Pickles'])
+        self.assertEqual({m['food_kind'] for m in mine}, {'cold'})
+        add(action='delete', order=6)
+        restaurant.prepare_database()       # a restart does not bring anything back or to another shop
+        self.assertEqual(rows("SELECT store_id, COUNT(*) AS c FROM temp_food_templates WHERE temp_type='noodle_bar' GROUP BY 1"),
+                         [{'store_id': 2, 'c': 6}])
+
+    def test_counts_and_reports(self):
+        missing = lambda client: int(re.search(r'(\d+) temperature record\(s\) not yet', client.get('/').get_data(as_text=True))[1])
+        self.assertEqual([missing(self.morley)] + [missing(c) for c in self.others.values()], [4, 3, 3])
+        day = '2026-10-07'
+        self.save(self.morley, [3, 8], day)
+        for store_id, expected in ((1, 3), (2, 4), (3, 3)):
+            digest = email_service.collect_daily_digest(day, restaurant.CHECKLISTS, restaurant.TEMPERATURES, {}, store_id=store_id)
+            self.assertEqual((digest['temp_expected'], len(digest['temp_matrix'])), (expected, expected))
+            self.assertEqual(digest['temp_count'], 1 if store_id == 2 else 0)
+        import fitz, whatsapp_share
+        for store_id in (1, 2, 3):
+            with restaurant.app.test_request_context():
+                pdf = whatsapp_share.build_daily_pdf(day, 'opening', store_id=store_id)
+            text = '\n'.join(page.get_text() for page in fitz.open(stream=pdf, filetype='pdf'))
+            self.assertEqual('NOODLE BAR' in text, store_id == 2, store_id)
+            self.assertIn('BANH MI', text)
+            self.assertEqual('Cooked Meat Toppings' in text, store_id == 2)
+
+    def test_a_super_sees_it_in_the_all_shops_view(self):
+        client = a_super()
+        page = client.get('/').get_data(as_text=True)
+        self.assertIn('/temperature/noodle_bar', page)              # the menu offers it
+        # but the day shown on the dashboard is the Super's first shop, Mirrabooka, which has none
+        self.assertNotIn('Noodle Bar Food Temperature Record', page)
+        self.assertNotIn('Noodle Bar &deg;C', page)
+        client.get('/super/set-store?store=1')
+        self.assertNotIn('/temperature/noodle_bar', client.get('/').get_data(as_text=True))
+        client.get('/super/set-store?store=2')
+        self.assertEqual(client.get('/temperature/noodle_bar').status_code, 200)
+
+
+class SubiacoStaff(unittest.TestCase):
+    """On a new database Subiaco gets its own people, not Mirrabooka's."""
+    # The temporary birthdays and gifts on the old site's Subiaco staff page.
+    OLD_SITE_BIRTHDAYS = {
+        'Kenny': ('2000-12-22', 'Dessert box'), 'TRAN BAO NGOC': ('2000-12-22', 'Dessert box'),
+        'NGUYEN CHU QUOC ANH': ('2000-01-01', 'MCQ meal voucher'),
+        'NGUYEN THI MY TRINH': ('2000-01-01', 'MCQ meal voucher'),
+        'DUONG VIET MINH': ('2000-02-08', 'Coffee and pastry pack'),
+        'HUE QUAN DU': ('2000-02-08', 'Coffee and pastry pack'),
+        'NGUYEN MANH ANH DUONNG': ('2000-05-01', 'Team lunch shout'),
+        'PHAM TUAN DINH': ('2000-06-08', 'Dessert box'), 'Wang Cui Yun': ('2000-06-08', 'Dessert box'),
+        'NGUYEN MINH HIEU': ('2000-07-15', 'MCQ meal voucher'),
+        'Ngoc Thuy Ai Nguyen': ('2000-09-01', 'Birthday cake'),
+        'Thi Thu Hien Nguyen': ('2000-11-15', 'Team lunch shout'),
+        'Yong Tran': ('2000-11-15', 'Team lunch shout'),
+    }
+
+    def subiaco(self):
+        return rows("SELECT name, role, substr(created_at, 1, 10) AS added FROM staff_members "
+                    "WHERE store_id=3 AND active=1 ORDER BY name")
+
+    def test_the_list_is_the_old_sites(self):
+        from branch_seed import SUBIACO_STAFF
+        self.assertEqual([(r['name'], r['role'], r['added']) for r in self.subiaco()], SUBIACO_STAFF)
+        client = signed_in('acct:subiaco-staff', access={'subiaco': 'admin'})
+        mirrabooka = [r['name'] for r in rows('SELECT name FROM staff_members WHERE store_id=1')]
+        for page in ('/staff', '/temperature/chef', '/checklist/banh_mi', '/api/staff'):
+            text = client.get(page).get_data(as_text=True)
+            for name, _, _ in SUBIACO_STAFF:
+                self.assertIn(name, text, page)
+            for name in mirrabooka:
+                self.assertNotIn(name, text, page)
+        self.assertEqual(client.get('/admin/birthdays').status_code, 200)
+        made = {r['staff_name']: (r['birthday'], r['favorite_gift'])
+                for r in rows('SELECT * FROM staff_birthdays WHERE store_id=3')}
+        self.assertEqual(made, self.OLD_SITE_BIRTHDAYS)
+        self.assertIn('Kenny', client.get('/staff').get_data(as_text=True).split('Staff Birthdays')[1])
+
+    def test_only_once(self):
+        before = {s: rows('SELECT name FROM staff_members WHERE store_id=? ORDER BY name', s) for s in (1, 2)}
+        with closing(restaurant.get_db()) as conn, conn:
+            conn.execute("DELETE FROM staff_members WHERE store_id=3 AND name='Yong Tran'")
+            conn.execute("INSERT INTO staff_members (name, role, store_id) VALUES ('New Person', 'FOH', 3)")
+        restaurant.prepare_database()       # a restart
+        names = [r['name'] for r in self.subiaco()]
+        self.assertNotIn('Yong Tran', names)
+        self.assertIn('New Person', names)
+        self.assertEqual(len(names), 13)
+        self.assertEqual({s: rows('SELECT name FROM staff_members WHERE store_id=? ORDER BY name', s) for s in (1, 2)}, before)
+        with closing(restaurant.get_db()) as conn, conn:   # as it was, for the other tests
+            conn.execute("DELETE FROM staff_members WHERE store_id=3 AND name='New Person'")
+            conn.execute("INSERT INTO staff_members (name, role, store_id, created_at) "
+                         "VALUES ('Yong Tran', 'FOH - BOH', 3, '2026-06-23 00:00:00')")
+
+
 class OtherPlaces(unittest.TestCase):
     """A laptop and PythonAnywhere: nothing is set there, so everything works as before."""
     def run_app(self, code, **settings):

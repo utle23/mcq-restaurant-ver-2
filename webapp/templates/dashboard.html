@@ -22,7 +22,7 @@
     <span class="tt-name">Checklists</span>
     <span class="tt-status {% if chk_done >= checklists|length * 2 %}ok{% else %}pending{% endif %}">{{ chk_done }}/{{ checklists|length * 2 }} sections</span>
   </a>
-  {% for key, t in temperatures.items() %}
+  {% for key, t in day_temperatures.items() %}
   <a class="task-tile" href="/temperature/{{ key }}">
     <i class="fas fa-thermometer-half"></i>
     <span class="tt-name">{{ t.short }} &deg;C</span>
@@ -134,7 +134,7 @@
     <!-- Temperature -->
     <h5 class="section-heading"><i class="fas fa-thermometer-half me-2 text-danger"></i>Temperature Records</h5>
     <div class="row g-3 mb-4">
-      {% for key, temp in temperatures.items() %}
+      {% for key, temp in day_temperatures.items() %}
       {% set ts = temp_status.get(key) %}
       <div class="col-12 col-sm-4">
         <div class="checklist-card">

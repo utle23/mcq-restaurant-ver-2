@@ -53,7 +53,7 @@ from pate_routes import pate_bp, init_pate_tables
 from branch_seed import (seed_subiaco_branch, seed_morley_branch,
                          seed_noodle_bar_checklists, seed_subiaco_merged_checklists,
                          seed_cool_room_equipment, seed_morley_packaging,
-                         seed_morley_staff, seed_morley_checklists_v2,
+                         seed_morley_staff, seed_subiaco_staff, seed_morley_checklists_v2,
                          seed_store_profiles, seed_morley_temp_foods)
 from data_import import data_import_bp
 import email_service
@@ -465,6 +465,22 @@ TEMPERATURES = {
             {'name': 'Banana Banh Tet',     'kind': 'hot'},
             {'name': 'Beef Samosa',         'kind': 'hot'},
             {'name': 'Banh Bao (Dumpling)', 'kind': 'hot'},
+        ],
+    },
+    'noodle_bar': {
+        'title': 'Noodle Bar Food Temperature Record',
+        'short': 'Noodle Bar',
+        'color': '#795548',
+        'badge': 'dark',
+        'stores': (2,),         # Morley only
+        # Too many ingredients to list one by one, so one line per group. All cold.
+        'foods': [
+            {'name': 'Cooked Meat Toppings',           'kind': 'cold'},
+            {'name': 'Fish Cake, Fish Ball & Seafood', 'kind': 'cold'},
+            {'name': 'Boiled Egg & Tofu',              'kind': 'cold'},
+            {'name': 'Vegetables & Herbs',             'kind': 'cold'},
+            {'name': 'Fresh Noodles',                  'kind': 'cold'},
+            {'name': 'Sauces & Condiments',            'kind': 'cold'},
         ],
     },
 }
@@ -1419,6 +1435,8 @@ def init_db():
 
         # Seed temperature food templates per type if missing.
         for temp_type, temp_data in TEMPERATURES.items():
+            if temp_data.get('stores') and 1 not in temp_data['stores']:
+                continue   # store-restricted type that Mirrabooka doesn't run
             existing_foods = conn.execute(
                 'SELECT COUNT(*) as c FROM temp_food_templates WHERE temp_type=?',
                 (temp_type,)).fetchone()['c']
@@ -2211,7 +2229,7 @@ def inject_globals():
     _week_start = (_today - timedelta(days=_today.weekday())).isoformat()
     return dict(
         checklists=visible_checklists(),
-        temperatures=TEMPERATURES,
+        temperatures=visible_temperatures(),
         today=_today.isoformat(),
         week_start_nav=_week_start,
         day_name=_today.strftime('%A'),
@@ -2403,6 +2421,7 @@ def dashboard():
 
     sid = current_store_id()
     vis_checklists = visible_checklists(sid)
+    vis_temperatures = visible_temperatures(sid)
     with get_db() as conn:
         chk_status = {}
         for t in vis_checklists:
@@ -2421,7 +2440,7 @@ def dashboard():
             }
 
         temp_status = {}
-        for t in TEMPERATURES:
+        for t in vis_temperatures:
             rec = conn.execute('SELECT id FROM temp_sessions WHERE type=? AND date=? AND store_id=?',
                                (t, today_str, sid)).fetchone()
             temp_status[t] = dict(rec) if rec else None
@@ -2454,7 +2473,7 @@ def dashboard():
         # Alerts: missing today's records
         alerts = []
         expected_sections = expected_checklist_sections(vis_checklists)
-        total_expected = expected_sections + len(TEMPERATURES)
+        total_expected = expected_sections + len(vis_temperatures)
         submitted_today = conn.execute(
             'SELECT COUNT(*) as c FROM checklist_sessions WHERE date=? AND store_id=?',
             (today_str, sid)).fetchone()['c']
@@ -2463,13 +2482,14 @@ def dashboard():
             (today_str, sid)).fetchone()['c']
         if submitted_today < expected_sections:
             alerts.append({'type': 'warning', 'msg': f'{expected_sections - submitted_today} checklist section(s) not yet submitted today'})
-        if temp_today < len(TEMPERATURES):
-            alerts.append({'type': 'warning', 'msg': f'{len(TEMPERATURES) - temp_today} temperature record(s) not yet submitted today'})
+        if temp_today < len(vis_temperatures):
+            alerts.append({'type': 'warning', 'msg': f'{len(vis_temperatures) - temp_today} temperature record(s) not yet submitted today'})
         if pending_count > 0:
             alerts.append({'type': 'info', 'msg': f'{pending_count} checklist(s) awaiting manager verification'})
 
     return render_template('dashboard.html',
         chk_status=chk_status, temp_status=temp_status,
+        day_temperatures=vis_temperatures,     # the shop whose day is shown, also in the all-shops view
         recent=recent, pending_count=pending_count,
         total_week_chk=total_week_chk, total_week_temp=total_week_temp,
         alerts=alerts, equip_done=equip_done, equip_total=equip_total,
@@ -2494,6 +2514,19 @@ def visible_checklists(store_id=None):
     if store_id is None:
         return CHECKLISTS
     return {k: store_checklist(v, store_id) for k, v in CHECKLISTS.items()
+            if not v.get('stores') or store_id in v['stores']}
+
+
+def visible_temperatures(store_id=None):
+    """TEMPERATURES filtered to the records this store keeps, like visible_checklists()."""
+    if store_id is None:
+        try:
+            store_id = selected_store_scope()
+        except Exception:
+            store_id = None
+    if store_id is None:
+        return TEMPERATURES
+    return {k: v for k, v in TEMPERATURES.items()
             if not v.get('stores') or store_id in v['stores']}
 
 
@@ -3018,7 +3051,7 @@ def checklist_verify(session_id):
 @app.route('/temperature/<temp_type>')
 @login_required
 def temperature_form(temp_type):
-    if temp_type not in TEMPERATURES:
+    if temp_type not in visible_temperatures(current_store_id()):
         return redirect(url_for('dashboard'))
     temp_date = request.args.get('date', perth_today().isoformat())
     with get_db() as conn:
@@ -3063,7 +3096,7 @@ def update_temperature_food():
     temp_type = request.form.get('temp_type', '').strip()
     order     = request.form.get('order', '')
     name      = request.form.get('name', '').strip()
-    if temp_type not in TEMPERATURES or not name:
+    if temp_type not in visible_temperatures(current_store_id()) or not name:
         return jsonify({'error': 'invalid'}), 400
     try:
         order = int(order)
@@ -3089,7 +3122,7 @@ def update_temperature_food():
 def add_temperature_food():
     temp_type = request.form.get('temp_type', '').strip()
     name      = request.form.get('name', '').strip()
-    if temp_type not in TEMPERATURES or not name:
+    if temp_type not in visible_temperatures(current_store_id()) or not name:
         return jsonify({'error': 'invalid'}), 400
     with get_db() as conn:
         sid = current_store_id()
@@ -3113,7 +3146,7 @@ def delete_temperature_food():
     and renumber rows above it so food_order stays contiguous."""
     temp_type = request.form.get('temp_type', '').strip()
     order     = request.form.get('order', '')
-    if temp_type not in TEMPERATURES:
+    if temp_type not in visible_temperatures(current_store_id()):
         return jsonify({'error': 'invalid'}), 400
     try:
         order = int(order)
@@ -3134,7 +3167,7 @@ def delete_temperature_food():
 @login_required
 @database_save_guard('temperature')
 def temperature_save(temp_type):
-    if temp_type not in TEMPERATURES:
+    if temp_type not in visible_temperatures(current_store_id()):
         return redirect(url_for('dashboard'))
     temp_date    = request.form.get('date', perth_today().isoformat())
     recorded_by  = request.form.get('recorded_by', '')
@@ -6213,6 +6246,7 @@ def prepare_database():
     _safe_init(seed_cool_room_equipment, DB_PATH)
     _safe_init(seed_morley_packaging, DB_PATH)
     _safe_init(seed_morley_staff, DB_PATH)
+    _safe_init(seed_subiaco_staff, DB_PATH)
     _safe_init(seed_morley_checklists_v2, DB_PATH, CHECKLISTS)
     _safe_init(seed_store_profiles, DB_PATH)
     _safe_init(seed_morley_temp_foods, DB_PATH)

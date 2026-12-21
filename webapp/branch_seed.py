@@ -895,6 +895,59 @@ def seed_morley_staff(db_path: str) -> None:
         conn.close()
 
 
+# ── Subiaco staff ────────────────────────────────────────────────────────────
+# Subiaco's people came from branch.xlsx, which is kept out of git. Without that
+# file (a new database, as on Render) Subiaco had no staff rows, so every staff
+# picker fell back to the built-in list: Mirrabooka's names. These are the 13
+# people on the old site's Subiaco staff page, with the day each was added.
+# Phone numbers are left out on purpose: this code is on GitHub.
+SUBIACO_STAFF_MARKER = 'subiaco_staff_v1'
+SUBIACO_STAFF = [
+    ('DUONG VIET MINH',        'FOH - BOH',  '2026-06-23'),
+    ('HUE QUAN DU',            'FOH',        '2026-06-23'),
+    ('Kenny',                  '',           '2026-07-31'),
+    ('NGUYEN CHU QUOC ANH',    'SUPERVISOR', '2026-06-23'),
+    ('NGUYEN MANH ANH DUONNG', 'BOH',        '2026-06-23'),
+    ('NGUYEN MINH HIEU',       'BOH - FOH',  '2026-06-23'),
+    ('NGUYEN THI MY TRINH',    'FOH',        '2026-06-23'),
+    ('Ngoc Thuy Ai Nguyen',    'FOH',        '2026-06-23'),
+    ('PHAM TUAN DINH',         'BOH',        '2026-06-23'),
+    ('TRAN BAO NGOC',          'FOH',        '2026-06-23'),
+    ('Thi Thu Hien Nguyen',    'Foh',        '2026-10-29'),
+    ('Wang Cui Yun',           'FOH',        '2026-06-23'),
+    ('Yong Tran',              'FOH - BOH',  '2026-06-23'),
+]
+
+
+def seed_subiaco_staff(db_path: str) -> None:
+    """Give Subiaco its own staff list.
+
+    Runs once (audit_log marker), so later edits on the Staff page are never undone.
+    A name Subiaco already has, in any mix of capitals, is left as it is, and
+    nobody is turned off: names typed in by hand stay.
+    """
+    conn = sqlite3.connect(db_path, timeout=30)
+    try:
+        if conn.execute('SELECT 1 FROM audit_log WHERE action=? LIMIT 1',
+                        (SUBIACO_STAFF_MARKER,)).fetchone():
+            return
+        have = {name.strip().lower() for (name,) in conn.execute(
+            'SELECT name FROM staff_members WHERE store_id=?', (SUBIACO_STORE_ID,))}
+        added = 0
+        for name, role, day in SUBIACO_STAFF:
+            if name.lower() in have:
+                continue
+            conn.execute('''INSERT INTO staff_members (name, role, active, store_id, created_at)
+                VALUES (?, ?, 1, ?, ?)''', (name, role, SUBIACO_STORE_ID, day + ' 00:00:00'))
+            added += 1
+        conn.execute('''INSERT INTO audit_log(action, record_type, user_name, details)
+            VALUES (?, 'migration', 'system', ?)''',
+            (SUBIACO_STAFF_MARKER, f'Added {added} Subiaco staff member(s).'))
+        conn.commit()
+    finally:
+        conn.close()
+
+
 # ── Morley packaging (Jaccus Trading) ────────────────────────────────────────
 # Morley's own order sheet. Codes match Jaccus product codes so JACCUS_PRICE_DATA
 # fills unit size + price; the two Morley-only lines at the end are not in that
