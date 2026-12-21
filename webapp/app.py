@@ -2223,11 +2223,19 @@ def opening_locked(for_date=None):
     return (for_date or today) == today and now.hour >= OPENING_LOCK_HOUR
 
 
+# The service worker keeps /static/ files on phones until their address changes, so
+# the address of the style sheet carries a short fingerprint of its content.
+import hashlib as _hashlib
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'static', 'style.css'), 'rb') as _f:
+    STYLE_VERSION = _hashlib.sha256(_f.read()).hexdigest()[:10]
+
+
 @app.context_processor
 def inject_globals():
     _today = perth_today()
     _week_start = (_today - timedelta(days=_today.weekday())).isoformat()
     return dict(
+        style_version=STYLE_VERSION,
         checklists=visible_checklists(),
         temperatures=visible_temperatures(),
         today=_today.isoformat(),
@@ -2487,7 +2495,13 @@ def dashboard():
         if pending_count > 0:
             alerts.append({'type': 'info', 'msg': f'{pending_count} checklist(s) awaiting manager verification'})
 
+        # A Super looking at all shops gets every shop's temperature records first,
+        # since the rest of the page can only show one shop's day.
+        shops_today = shops_temperatures_on(conn, today_str) if selected_store_scope() is None else None
+
     return render_template('dashboard.html',
+        shops_today=shops_today, all_temperatures=TEMPERATURES,
+        shown_shop=next((s['name'] for s in get_stores(active_only=False) if s['id'] == sid), ''),
         chk_status=chk_status, temp_status=temp_status,
         day_temperatures=vis_temperatures,     # the shop whose day is shown, also in the all-shops view
         recent=recent, pending_count=pending_count,
@@ -2528,6 +2542,54 @@ def visible_temperatures(store_id=None):
         return TEMPERATURES
     return {k: v for k, v in TEMPERATURES.items()
             if not v.get('stores') or store_id in v['stores']}
+
+
+def out_of_zone_count(conn, temp_type, session_id):
+    """How many readings of one temperature record are outside the safe range,
+    counted as the daily report does: an item being defrosted and the pastry's
+    3rd check do not count."""
+    bad = 0
+    for r in conn.execute('SELECT * FROM temp_readings WHERE session_id=?', (session_id,)):
+        if (r['defrosted'] or 'N').upper() == 'Y':
+            continue
+        for n in range(1, 6):
+            if temp_type == 'pastry' and n == 3:
+                continue
+            if temp_is_unsafe(r['food_kind'], r[f'c{n}_temp']):
+                bad += 1
+    return bad
+
+
+def shops_temperatures_on(conn, day):
+    """Every active shop's temperature records for one day, for a Super.
+
+    Per shop, for each record type: None when the shop does not keep it, {} when it
+    is still missing, else {'id', 'bad'} with bad = readings out of the safe range.
+    Equipment: units with a reading that day / units."""
+    shops = []
+    for store in get_stores():
+        sid = store['id']
+        kept = visible_temperatures(sid)
+        cells = {}
+        for t in TEMPERATURES:
+            rec = conn.execute('SELECT id FROM temp_sessions WHERE type=? AND date=? AND store_id=?',
+                               (t, day, sid)).fetchone() if t in kept else None
+            cells[t] = (None if t not in kept else
+                        {'id': rec['id'], 'bad': out_of_zone_count(conn, t, rec['id'])} if rec else {})
+        equip_total = conn.execute('SELECT COUNT(*) c FROM equipment_units WHERE active=1 AND store_id=?',
+                                   (sid,)).fetchone()['c']
+        try:        # the dashboard is careful here too: older databases lack some columns
+            equip_done = conn.execute(
+                '''SELECT COUNT(*) c FROM equipment_temp_readings WHERE date=? AND store_id=?
+                   AND (morning_temp IS NOT NULL OR closing_temp IS NOT NULL OR temp IS NOT NULL)''',
+                (day, sid)).fetchone()['c']
+        except sqlite3.OperationalError:
+            equip_done = 0
+        shops.append({'store': store, 'cells': cells, 'expected': len(kept),
+                      'done': sum(1 for c in cells.values() if c),
+                      'bad': sum(c['bad'] for c in cells.values() if c),
+                      'equip_done': equip_done, 'equip_total': equip_total})
+    return shops
 
 
 def store_checklist(chk, store_id):
@@ -3348,6 +3410,8 @@ def history():
         date_from=date_from, date_to=date_to,
         rec_type=rec_type, chk_type=chk_type, checklists=visible_checklists(),
         staff_filter=staff_filter, staff=get_active_staff(),
+        shop_names={s['id']: s['name'] for s in get_stores(active_only=False)}
+                   if selected_store_scope() is None else None,
     )
 
 # ─── Manager Panel ─────────────────────────────────────────────────────────────

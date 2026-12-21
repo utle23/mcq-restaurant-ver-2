@@ -13,6 +13,46 @@
 </div>
 {% endif %}
 
+{% if shops_today %}
+<!-- A Super's all-shops view: every shop's temperature records today -->
+<h5 class="section-heading"><i class="fas fa-store me-2" style="color:#6A1B9A"></i>Temperatures Today — Every Shop</h5>
+<div class="card shadow-sm mb-4" id="shops-today">
+  <div class="table-responsive">
+    <table class="table table-sm align-middle mb-0 text-center">
+      <thead class="table-light">
+        <tr>
+          <th class="text-start">Shop</th>
+          {% for key, t in all_temperatures.items() %}<th>{{ t.short }}</th>{% endfor %}
+          <th>Equipment</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for s in shops_today %}
+        <tr>
+          <td class="text-start text-nowrap">
+            <span class="fw-semibold">{{ s.store.name }}</span>
+            <span class="badge {% if s.done >= s.expected %}bg-success{% else %}bg-danger{% endif %} ms-1">{{ s.done }}/{{ s.expected }}</span>
+          </td>
+          {% for key in all_temperatures %}{% set c = s.cells[key] %}
+          <td class="text-nowrap">
+            {% if c is none %}<span class="text-muted" title="This shop does not keep this record">—</span>
+            {% elif c %}<a href="/temperature/view/{{ c.id }}" class="badge bg-success text-decoration-none"><i class="fas fa-check me-1"></i>Done</a>
+              {% if c.bad %}<a href="/temperature/view/{{ c.id }}" class="badge bg-danger text-decoration-none">{{ c.bad }} out of zone</a>{% endif %}
+            {% else %}<span class="badge bg-warning text-dark">Missing</span>{% endif %}
+          </td>
+          {% endfor %}
+          <td class="small text-nowrap {% if s.equip_total and s.equip_done < s.equip_total %}text-danger{% endif %}">{{ s.equip_done }}/{{ s.equip_total }} units</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <div class="card-footer small text-muted py-1">
+    Done opens the record. The rest of this page shows {{ shown_shop }}: pick a shop at the top to see another shop's day.
+  </div>
+</div>
+{% endif %}
+
 <!-- Today's Tasks quick hub -->
 <h5 class="section-heading"><i class="fas fa-bolt me-2 text-success"></i>Today's Tasks</h5>
 <div class="task-grid mb-4">

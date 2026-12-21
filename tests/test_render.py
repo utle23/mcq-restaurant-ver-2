@@ -770,6 +770,84 @@ class SubiacoStaff(unittest.TestCase):
                          "VALUES ('Yong Tran', 'FOH - BOH', 3, '2026-06-23 00:00:00')")
 
 
+class EveryShopToday(unittest.TestCase):
+    """A Super in the all-shops view sees which shop has filled in which temperature record."""
+    DAY = date(2026, 10, 12)
+
+    @classmethod
+    def setUpClass(cls):
+        day = cls.DAY.isoformat()
+        def fill(shop, types, **temps):
+            client = signed_in('acct:today-' + shop, access={shop: 'admin'})
+            for t in types:
+                answer = client.post(f'/temperature/{t}/save', data={'date': day, 'recorded_by': 'Test', **temps.get(t, {})})
+                assert answer.status_code == 302, (shop, t)
+        # 45 °C is out of the safe range for every kind of food: cold, room or hot
+        fill('mirrabooka', ['banh_mi', 'chef', 'pastry'], chef={'c1_temp_0': '45'})
+        fill('morley', ['chef'])
+
+    def setUp(self):
+        real = restaurant.perth_today
+        restaurant.perth_today = lambda: self.DAY
+        self.addCleanup(setattr, restaurant, 'perth_today', real)
+
+    def table(self, client):
+        page = client.get('/').get_data(as_text=True)
+        found = re.search(r'id="shops-today".*?</table>', page, re.S)
+        if not found:
+            return None
+        table = {}
+        for row in re.findall(r'<tr>(.*?)</tr>', found[0], re.S)[1:]:
+            cells = [re.sub(r'\s+', ' ', re.sub(r'<[^>]+>', ' ', c)).strip() for c in re.findall(r'<td[^>]*>(.*?)</td>', row, re.S)]
+            table[cells[0]] = cells[1:]
+        return table
+
+    def test_the_table(self):
+        names = {s['id']: s['name'] for s in restaurant.get_stores()}
+        units = {r['store_id']: r['c'] for r in rows(
+            'SELECT store_id, COUNT(*) AS c FROM equipment_units WHERE active=1 GROUP BY 1')}
+        self.assertTrue(all(units.get(s) for s in (1, 2, 3)), units)
+        self.assertEqual([t['short'] for t in restaurant.TEMPERATURES.values()], ['Banh Mi', 'Chef', 'Pastry', 'Noodle Bar'])
+        self.assertEqual(self.table(a_super()), {
+            f'{names[1]} 3/3': ['Done', 'Done 1 out of zone', 'Done', '—', f'0/{units[1]} units'],
+            f'{names[2]} 1/4': ['Missing', 'Done', 'Missing', 'Missing', f'0/{units[2]} units'],
+            f'{names[3]} 0/3': ['Missing', 'Missing', 'Missing', '—', f'0/{units[3]} units'],
+        })
+        chef, = rows("SELECT id FROM temp_sessions WHERE store_id=1 AND type='chef' AND date=?", self.DAY.isoformat())
+        self.assertIn(f'/temperature/view/{chef["id"]}', a_super().get('/').get_data(as_text=True))
+
+    def test_only_in_the_all_shops_view(self):
+        client = a_super()
+        client.get('/super/set-store?store=2')
+        self.assertIsNone(self.table(client))
+        self.assertIsNone(self.table(signed_in('acct:today-admin', access={'morley': 'admin'})))
+
+    def test_history_names_the_shop(self):
+        def shop_column(client):
+            page = client.get(f'/history?date_from={self.DAY}&date_to={self.DAY}').get_data(as_text=True)
+            return page.count('<th>Shop</th>'), sorted(set(re.findall(r'<td class="small text-nowrap">([^<]*)</td>', page)))
+        names = {s['id']: s['name'] for s in restaurant.get_stores()}
+        self.assertEqual(shop_column(a_super()), (2, [names[1], names[2]]))
+        self.assertEqual(shop_column(signed_in('acct:today-admin', access={'morley': 'admin'})), (0, []))
+        client = a_super()
+        client.get('/super/set-store?store=1')
+        self.assertEqual(shop_column(client), (0, []))
+
+
+class StyleSheet(unittest.TestCase):
+    """Phones keep /static/ files until the address changes: the style sheet's address follows its content."""
+    def test_the_address_changes_with_the_content(self):
+        with open(os.path.join(WEBAPP, 'static', 'style.css'), 'rb') as f:
+            content = f.read()
+        version = hashlib.sha256(content).hexdigest()[:10]
+        for page in (browser().get('/login'), a_super().get('/'), a_super().get('/history')):
+            self.assertIn(f'/static/style.css?v={version}"', page.get_data(as_text=True))
+        answer = browser().get(f'/static/style.css?v={version}')
+        self.assertEqual(answer.data, content)
+        self.assertIn(b'color: #6A1B9A', answer.data.split(b'.topbar-store-select {')[1][:200])
+        answer.close()
+
+
 class OtherPlaces(unittest.TestCase):
     """A laptop and PythonAnywhere: nothing is set there, so everything works as before."""
     def run_app(self, code, **settings):

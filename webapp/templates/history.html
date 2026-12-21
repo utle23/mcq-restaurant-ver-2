@@ -93,6 +93,7 @@
           {% if is_admin %}
           <th style="width:30px"><input type="checkbox" id="selectAllChk" onchange="toggleAll('chk', this.checked)"></th>
           {% endif %}
+          {% if shop_names %}<th>Shop</th>{% endif %}
           <th>Date</th>
           <th>Day</th>
           <th>Type</th>
@@ -114,6 +115,7 @@
           {% if is_admin %}
           <td><input type="checkbox" class="chk-select" value="{{ r.id }}" onchange="updateBulkBtn('chk')"></td>
           {% endif %}
+          {% if shop_names %}<td class="small text-nowrap">{{ shop_names.get(r.store_id, '—') }}</td>{% endif %}
           <td>{{ r.date }}</td>
           <td class="text-muted small">{{ r.day_of_week or '' }}</td>
           <td>
@@ -166,7 +168,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="{% if is_admin %}12{% else %}11{% endif %}" class="text-center text-muted py-3">No checklist records found</td></tr>
+        <tr><td colspan="{{ (12 if is_admin else 11) + (1 if shop_names else 0) }}" class="text-center text-muted py-3">No checklist records found</td></tr>
         {% endfor %}
       </tbody>
     </table>
@@ -185,6 +187,7 @@
           {% if is_admin %}
           <th style="width:30px"><input type="checkbox" id="selectAllTemp" onchange="toggleAll('temp', this.checked)"></th>
           {% endif %}
+          {% if shop_names %}<th>Shop</th>{% endif %}
           <th>Date</th>
           <th>Type</th>
           <th>Recorded by</th>
@@ -201,6 +204,7 @@
           {% if is_admin %}
           <td><input type="checkbox" class="temp-select" value="{{ r.id }}" onchange="updateBulkBtn('temp')"></td>
           {% endif %}
+          {% if shop_names %}<td class="small text-nowrap">{{ shop_names.get(r.store_id, '—') }}</td>{% endif %}
           <td>{{ r.date }}</td>
           <td>
             <span class="badge" style="background:{{ temp.color or '#888' }}">{{ temp.short or r.type }}</span>
@@ -228,7 +232,7 @@
           </td>
         </tr>
         {% else %}
-        <tr><td colspan="{% if is_admin %}8{% else %}7{% endif %}" class="text-center text-muted py-3">No temperature records found</td></tr>
+        <tr><td colspan="{{ (8 if is_admin else 7) + (1 if shop_names else 0) }}" class="text-center text-muted py-3">No temperature records found</td></tr>
         {% endfor %}
       </tbody>
     </table>
